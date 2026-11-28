@@ -1442,7 +1442,11 @@ make these addressable:
 If an unescaped write would create a nested mapping that shadows an existing
 dotted sibling (e.g. creating `grok-4` next to an existing `grok-4.6`), the
 command fails with an error instead of silently writing a phantom entry the
-runtime would never read.
+runtime would never read. The same refusal covers a free-form table that maps
+one key to one value — `compression.model_thresholds.<model-id>` above all:
+there the model id is the whole key, so `...model_thresholds.Qwen3.6-35B 0.4`
+is refused (escape it: `...model_thresholds.Qwen3\\.6-35B`) rather than stored
+as `{Qwen3: {6-35B: 0.4}}`, a shape no reader can use.
 
 ## `hermes pairing`
 

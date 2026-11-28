@@ -61,7 +61,8 @@ def _validate_timezone(config: dict[str, Any], issues: list[ConfigIssue]) -> Non
 def _container_slots() -> dict[str, str]:
     """Dotted key -> ``"list"``/``"mapping"`` for every slot the schema fixes to a container:
     ``DEFAULT_CONFIG`` (sections included) plus the known-container table for roots it omits."""
-    from hermes_cli.config import _KNOWN_CONTAINER_TYPES, DEFAULT_CONFIG  # late: the facade imports this module
+    from hermes_cli.config import DEFAULT_CONFIG  # late: the facade imports this module
+    from hermes_cli.config_section_guard import KNOWN_CONTAINER_TYPES
     slots: dict[str, str] = {}
 
     def walk(node: dict[str, Any], prefix: str) -> None:
@@ -74,7 +75,7 @@ def _container_slots() -> dict[str, str]:
                 slots[path] = "list"
 
     walk(DEFAULT_CONFIG, "")
-    slots.update(_KNOWN_CONTAINER_TYPES)
+    slots.update(KNOWN_CONTAINER_TYPES)
     return slots
 
 
@@ -85,10 +86,11 @@ def _validate_quoted_containers(config: dict[str, Any], issues: list[ConfigIssue
     import shlex
 
     import hermes_yaml as yaml
-    from hermes_cli.config import _SCALAR_AS_ONE_ITEM_LIST_KEYS, _looks_structured_value, cfg_get
+    from hermes_cli.config import _looks_structured_value, cfg_get
+    from hermes_cli.config_section_guard import SCALAR_AS_ONE_ITEM_LIST_KEYS
     for key, kind in _container_slots().items():
         # ``parse_config_string_list`` readers accept the quoted form; nothing is ignored there.
-        if key in _SCALAR_AS_ONE_ITEM_LIST_KEYS:
+        if key in SCALAR_AS_ONE_ITEM_LIST_KEYS:
             continue
         value = cfg_get(config, *key.split("."))
         if not isinstance(value, str) or not _looks_structured_value(value):

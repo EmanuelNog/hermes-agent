@@ -717,7 +717,11 @@ def _set_nested(config, dotted_key: str, value):
     so ``models.grok-4.6.supports_vision`` lands on the real ``grok-4.6`` entry. And when a write WOULD
     create a new intermediate mapping that shadows an existing dotted sibling (``grok-4`` beside
     ``grok-4.5``), it raises ``ValueError`` instead of silently writing a phantom the runtime never reads.
+    Splitting a KEY inside a flat scalar mapping raises too (chk-n5va.176) — see
+    ``config_section_guard.flat_scalar_mapping``.
     """
+    from hermes_cli.config_section_guard import flat_mapping_split_refusal, flat_scalar_mapping
+
     parts = _split_key_path(dotted_key)
     current = config
     i = 0
@@ -738,11 +742,13 @@ def _set_nested(config, dotted_key: str, value):
             i += 1
         elif isinstance(current, dict):
             match = _greedy_literal_match(current, remaining)
+            if match is not None and i + match[1] == len(parts):
+                current[match[0]] = value
+                return
+            if not at_leaf and (expected := flat_scalar_mapping(parts[:i], current)) is not None:
+                raise flat_mapping_split_refusal(dotted_key, parts[:i], remaining, expected)
             if match is not None:
                 key, consumed = match
-                if i + consumed == len(parts):
-                    current[key] = value
-                    return
                 # Preserve dicts and lists; replace scalar with a fresh dict.
                 if not isinstance(current.get(key), (dict, list)):
                     current[key] = {}
@@ -2979,63 +2985,6 @@ def _coerce_config_set_value(key: str, value: str) -> Any:
     return value
 
 
-# Container roots absent from DEFAULT_CONFIG whose shape is nonetheless fixed by their readers,
-# so the guardrail holds before anything is on disk (#114471: `model.aliases notamap`).
-_KNOWN_CONTAINER_TYPES = {
-    "custom_providers": "list",
-    "providers": "mapping",
-    "model.aliases": "mapping",
-    "model_aliases": "mapping",
-    # Omitted from DEFAULT_CONFIG on purpose (an empty default would clobber a user allow-list),
-    # so without these rows `config set plugins.enabled foo` stored a string every reader ignored.
-    "plugins.enabled": "list",
-    "plugins.disabled": "list",
-    "model_catalog.excluded_providers": "list",
-}
-# List slots whose readers go through ``parse_config_string_list``: a bare name is one entry.
-_SCALAR_AS_ONE_ITEM_LIST_KEYS = frozenset({"agent.disabled_toolsets", "skills.disabled"})
-
-
-def _expected_container_type(key: str, user_config: dict[str, Any]) -> Optional[str]:
-    """``"list"`` / ``"mapping"`` when the schema (``DEFAULT_CONFIG``, the known-container table,
-    or the value already on disk) fixes *key* to a container; ``None`` for scalars and open paths.
-    A single-segment key that is a mapping *section* in the schema skips the lookup: replacing a
-    whole section is ``_guard_section_overwrite``'s call (``--force``, the bare ``model`` shorthand)."""
-    parts = _split_key_path(key)
-    schema_node = cfg_get(DEFAULT_CONFIG, *parts)
-    if len(parts) == 1 and isinstance(schema_node, dict):
-        schema_node = None
-    existing = _get_nested(user_config, key)
-    for node in (schema_node, _KNOWN_CONTAINER_TYPES.get(key), existing):
-        if isinstance(node, dict) or node == "mapping":
-            return "mapping"
-        if isinstance(node, list) or node == "list":
-            return "list"
-    return None
-
-
-def _refuse_container_type_mismatch(key: str, value: Any, user_config: dict[str, Any], force: bool) -> Any:
-    """Hard guardrail: never store a value of the wrong shape where the schema wants a list or a
-    mapping — every reader would ignore it while ``config get`` echoed it back. ``--force`` keeps
-    its documented meaning (replace a whole mapping section); a non-list in a list slot is never
-    readable, so it has no override. Returns the value to store: a bare name for a
-    ``parse_config_string_list``-read slot becomes a one-item list."""
-    expected = _expected_container_type(key, user_config)
-    if expected is None:
-        return value
-    if expected == "list" and isinstance(value, str) and key in _SCALAR_AS_ONE_ITEM_LIST_KEYS:
-        return [value]
-    ok = isinstance(value, list) if expected == "list" else isinstance(value, dict)
-    if ok or (expected == "mapping" and force):
-        return value
-    got = type(value).__name__ if not isinstance(value, str) else "string"
-    literal = "[item, ...]" if expected == "list" else "{key: value}"
-    _exit_invalid(
-        f"✗ Cannot set '{key}': it must be a {expected}, got a {got} — nothing was written.\n"
-        f"  Pass a YAML/JSON literal, e.g.:\n    hermes config set {key} '{literal}'\n"
-        "  or edit config.yaml directly.")
-
-
 def _redirect_platform_display_key(key: str) -> tuple[str, Optional[str]]:
     """Canonicalize ``platforms.<name>.<display_setting>`` -> ``display.platforms.<name>.<setting>``.
     The gateway resolves per-platform display settings (streaming, show_reasoning, ...) from
@@ -3221,9 +3170,11 @@ def set_config_value(key: str, value: str, force: bool = False):
     _model_val = user_config.get("model")
     if key.strip().lower().startswith("model.") and isinstance(_model_val, str) and _model_val:
         user_config["model"] = {"default": _model_val}
-    from hermes_cli.config_section_guard import _guard_section_overwrite
+    from hermes_cli.config_section_guard import (
+        _guard_section_overwrite, refuse_container_type_mismatch, refuse_mapping_in_scalar_slot)
     key = _guard_section_overwrite(key, value, user_config, force)
-    value = _refuse_container_type_mismatch(key, value, user_config, force)
+    value = refuse_container_type_mismatch(key, value, user_config, force)
+    refuse_mapping_in_scalar_slot(key, value)
     from hermes_cli.config_secret_refs import config_set_secret_value, masked_display_value
     value = config_set_secret_value(key, value, user_config)
     # A provider switch re-points its block at a new route; the old provider's base_url/api_mode
@@ -3406,8 +3357,12 @@ _USAGE_GET = ("Usage: hermes config get <key> [--json] [--raw]", [
     "hermes config get skills.config --json"], None)
 _USAGE_SET = ("Usage: hermes config set [--force] <key> <value>", [
     "hermes config set model anthropic/claude-sonnet-4", "hermes config set terminal.backend docker",
+    "hermes config set compression.model_thresholds.Qwen3\\.6-35B 0.4",
     "hermes config set OPENROUTER_API_KEY sk-or-..."], [
-    "", "  --force: skip the unknown-key notice for unrecognized keys,",
+    "",
+    "  A '.' inside a key name (a model id like Qwen3.6-35B) is written '\\.' — a bare dot",
+    "  is a nesting separator.",
+    "  --force: skip the unknown-key notice for unrecognized keys,",
     "           and allow a scalar to replace a whole mapping section"])
 _USAGE_UNSET = ("Usage: hermes config unset <key>", [
     "hermes config unset model", "hermes config unset terminal.backend",

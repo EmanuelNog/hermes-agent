@@ -304,6 +304,69 @@ class TestDottedLeafKeys:
 
 
 # ---------------------------------------------------------------------------
+# chk-n5va.176 — a KEY that contains a dot inside a flat scalar mapping
+# (``compression.model_thresholds.<model-id>``) must not be split: the split
+# stores a nested dict where every reader does ``float(v)`` and crashes
+# agent_init at the next start.
+# ---------------------------------------------------------------------------
+
+class TestFlatScalarMappingDottedKey:
+    """``model_thresholds`` maps one model id to one float; dots belong to the id."""
+
+    MODEL = "Qwen3.6-35B-A3B-UD-IQ4_XS-MTP"
+    CFG = {"compression": {"model_thresholds": {"Inkling-mini": 0.5}}}
+
+    def test_unescaped_dotted_key_is_refused_and_nothing_written(self, _isolated_hermes_home, capsys):
+        _write_config(_isolated_hermes_home, self.CFG)
+        with pytest.raises(SystemExit):
+            set_config_value(f"compression.model_thresholds.{self.MODEL}", "0.4")
+        assert _read_config(_isolated_hermes_home) == self.CFG  # unchanged, no landmine
+        err = capsys.readouterr().err
+        assert "escape" in err.lower()
+
+    def test_split_shape_breaks_the_threshold_resolver(self):
+        """The guard exists because the nested shape is unreadable: ``float(<dict>)`` raises in
+        the model-threshold resolver, and agent_init's type filter silently DROPS the override."""
+        from agent.context_compressor import resolve_model_threshold
+
+        nested = {"Inkling-mini": 0.5, "Qwen3": {"6-35B-A3B-UD-IQ4_XS-MTP": 0.4}}
+        with pytest.raises(TypeError):
+            resolve_model_threshold(self.MODEL, nested, 0.4)
+
+    def test_escaped_dotted_key_lands_literal(self, _isolated_hermes_home):
+        _write_config(_isolated_hermes_home, self.CFG)
+        set_config_value(f"compression.model_thresholds.{self.MODEL.replace('.', chr(92) + '.')}", "0.4")
+        thresholds = _read_config(_isolated_hermes_home)["compression"]["model_thresholds"]
+        assert thresholds == {"Inkling-mini": 0.5, self.MODEL: 0.4}
+        assert all(isinstance(v, float) for v in thresholds.values())
+        # The real reader now applies the override instead of falling back to the global.
+        from agent.context_compressor import resolve_model_threshold
+
+        assert resolve_model_threshold(self.MODEL, thresholds, 0.9) == 0.4
+
+    def test_empty_mapping_still_refuses_the_split(self, _isolated_hermes_home):
+        """No sibling on disk: the schema declares the free-form mapping, so refuse too."""
+        _write_config(_isolated_hermes_home, {"compression": {"model_thresholds": {}}})
+        with pytest.raises(SystemExit):
+            set_config_value(f"compression.model_thresholds.{self.MODEL}", "0.4")
+
+    def test_mapping_value_in_scalar_slot_refused(self, _isolated_hermes_home, capsys):
+        _write_config(_isolated_hermes_home, self.CFG)
+        with pytest.raises(SystemExit):
+            set_config_value("compression.model_thresholds.inkling", "{ratio: 0.5}")
+        assert _read_config(_isolated_hermes_home) == self.CFG
+        assert "float" in capsys.readouterr().err
+
+    def test_schema_populated_section_still_nests(self, _isolated_hermes_home):
+        """Regression on the guard's shape: ``display`` is a populated schema section whose
+        user file can hold scalars only — nesting there is legitimate."""
+        _write_config(_isolated_hermes_home, {"display": {"personality": "pirate"}})
+        set_config_value("display.platforms.telegram.streaming", "false")
+        saved = _read_config(_isolated_hermes_home)
+        assert saved["display"]["platforms"]["telegram"]["streaming"] is False
+
+
+# ---------------------------------------------------------------------------
 # Backward compatibility: plain dotted paths with no dotted-key collision
 # split exactly as before.
 # ---------------------------------------------------------------------------
