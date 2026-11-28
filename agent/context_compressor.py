@@ -5217,6 +5217,21 @@ Write only the summary body. Do not include any preamble or prefix."""
             ):
                 return canonical_messages
         if not summary:
+            if self.abort_on_summary_failure:
+                # The owner refused degraded summaries: a deterministic handoff is exactly what they asked
+                # not to get, and this path (pre-LLM feasibility skip, benched-model streak) reached the
+                # fallback without ever consulting the flag. Keep the transcript and let the caller decide
+                # (/new, a smaller turn, a bigger window) instead of writing a worse summary.
+                telemetry["failure_class"] = telemetry.get("failure_class") or "deterministic_fallback_refused"
+                telemetry["method"] = "none"
+                telemetry["fallback_used"] = False
+                if not self.quiet_mode:
+                    logger.warning(
+                        "Compression: refusing the deterministic fallback (abort_on_summary_failure=true, "
+                        "session=%s) — keeping the transcript unchanged.",
+                        getattr(self, "_session_id", "?"),
+                    )
+                return canonical_messages
             summary = self._fallback_summary_for_window(
                 telemetry, turns_to_summarize, compress_end - compress_start, feasibility_skip,
             )
