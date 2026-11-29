@@ -66,7 +66,7 @@ def instruction_text(home: Path | None = None) -> str:
     """
     path = instruction_path(home)
     try:
-        text = path.read_text().strip()
+        text = path.read_text(encoding="utf-8-sig").strip()
         if text:
             return text
     except OSError:
@@ -103,7 +103,7 @@ def review_instruction_text(home: Path | None = None) -> str:
     """Static reviewer instruction, generated from the sweep once and cached 0600."""
     path = review_instruction_path(home)
     try:
-        text = path.read_text().strip()
+        text = path.read_text(encoding="utf-8-sig").strip()
         if text:
             return text
     except OSError:
@@ -198,6 +198,7 @@ def maybe_capture_after_summary(
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
+            # detached-spawn: ok — one-shot extraction that must finish after the turn ends
             start_new_session=True,
             close_fds=True,
         )
