@@ -853,6 +853,7 @@
   "session.status.verificationCode",
   "session.status.waitingForInput",
   "session.turn.interrupted",
+  "slash.retired",
   "slashCmd.core.battery.state",
   "slashCmd.core.battery.statusLive",
   "slashCmd.core.battery.statusNoBattery",
