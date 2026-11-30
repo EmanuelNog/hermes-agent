@@ -36,6 +36,22 @@ MAX_PROMPT_CHARS = 4096
 DEFAULT_TIMEOUT_SECONDS = 15.0
 MAX_TIMEOUT_SECONDS = 60.0
 
+# The plugin-facing surface: a lease token is issued, read without spending it, and redeemed.
+__all__ = [
+    "DEFAULT_TIMEOUT_SECONDS",
+    "LEASE_CAPABILITIES",
+    "LEASE_TTL_SECONDS",
+    "MAX_PROMPT_CHARS",
+    "MAX_TIMEOUT_SECONDS",
+    "SESSION_FORK_CAPABILITY",
+    "SIDE_QUESTION_CAPABILITY",
+    "is_unattended_turn",
+    "issue_command_token",
+    "issue_side_question_token",
+    "lease_parent",
+    "redeem_side_question",
+]
+
 
 @dataclass(frozen=True)
 class _Lease:
@@ -96,11 +112,14 @@ def issue_command_token(agent: Any) -> Optional[str]:
 
 def issue_side_question_token(
     agent: Any, messages: list[dict[str, Any]], turn_id: str, *, replace_older: bool = True,
+    ttl_seconds: float = LEASE_TTL_SECONDS,
 ) -> Optional[str]:
     """Capture the finished turn and lease it under a fresh token; None (nothing captured) for an
     unattended turn (fork, cron run, subagent) or when no consented plugin is loaded. Turn thread
     only: the captured context and profile are the turn's. ``replace_older`` drops ``agent``'s
-    earlier leases (a new turn); a command lease keeps them."""
+    earlier leases (a new turn); a command lease keeps them. ``ttl_seconds`` lets a caller whose
+    redemption is deliberately delayed (a reviewer waiting for an extractor fork) keep the lease
+    valid; the default is unchanged."""
     from hermes_constants import hermes_home_key
 
     if is_unattended_turn(agent) or not _consented_plugin_loaded():
@@ -123,7 +142,8 @@ def issue_side_question_token(
         # a transcript), so the table holds one turn lease per live session agent plus the
         # command leases of the last 60 s.
         _purge_locked(now, agent if replace_older else None)
-        _leases[token] = _Lease(capture, now + LEASE_TTL_SECONDS, hermes_home_key(), command=not replace_older)
+        _leases[token] = _Lease(capture, now + max(1.0, float(ttl_seconds)), hermes_home_key(),
+                                command=not replace_older)
     return token
 
 

@@ -181,6 +181,20 @@ def test_expired_lease_is_none(executor, consented, monkeypatch):
     assert executor == []
 
 
+def test_a_delayed_reviewer_can_extend_the_lease(executor, consented, monkeypatch):
+    """A caller that redeems after the default TTL (the reviewer waits for its extractor) can ask
+    for a longer lease; the default expiry still applies to everyone else."""
+    agent = _agent()  # the lease holds its parent weakly
+    token = issue_side_question_token(agent, [], "turn-1",
+                                      ttl_seconds=side_question_lease.LEASE_TTL_SECONDS * 2)
+    assert token is not None
+    real = side_question_lease.time.monotonic
+    monkeypatch.setattr(side_question_lease.time, "monotonic",
+                        lambda: real() + side_question_lease.LEASE_TTL_SECONDS + 1)
+    assert _ctx(consented, "next-prompt").side_question(token, "q") == "answer for next-prompt"
+    assert len(executor) == 1
+
+
 def test_lease_dies_when_the_parent_starts_its_next_turn(executor, consented):
     agent = _agent()
     token = issue_side_question_token(agent, [], "turn-1")
