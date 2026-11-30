@@ -29,7 +29,7 @@ def _call(method, params=None):
 
 def test_restart_forwards_the_named_server_and_reports_its_row(home, monkeypatch):
     from hermes_cli import mcp_config
-    from tools import mcp_tool_discovery as disc
+    from tools.mcp import discovery as disc
 
     monkeypatch.setattr(mcp_config, "_get_mcp_servers", lambda: {"swap": {"command": "./run.sh"}})
     asked = []
@@ -52,7 +52,7 @@ def test_restart_forwards_the_named_server_and_reports_its_row(home, monkeypatch
 
 def test_restart_refuses_an_unknown_server(home, monkeypatch):
     from hermes_cli import mcp_config
-    from tools import mcp_tool_discovery as disc
+    from tools.mcp import discovery as disc
 
     monkeypatch.setattr(mcp_config, "_get_mcp_servers", lambda: {"swap": {"command": "./run.sh"}})
     monkeypatch.setattr(disc, "restart_mcp_servers",
@@ -97,9 +97,9 @@ def test_restart_rpc_respawns_a_real_stdio_child(home, monkeypatch):
     (home / "config.yaml").write_text(
         f"mcp_servers:\n  swap:\n    command: ./run.sh\n    cwd: {srv}\n", encoding="utf-8")
 
-    from tools import mcp_tool_discovery as disc
-    from tools import mcp_tool_loop as loop
-    from tools.mcp_tool_common import _core
+    from tools.mcp import discovery as disc
+    from tools.mcp import loop
+    from tools.mcp.common import _core
 
     try:
         disc.discover_mcp_tools()
@@ -116,7 +116,6 @@ def test_restart_rpc_respawns_a_real_stdio_child(home, monkeypatch):
         assert int((srv / "pid.txt").read_text(encoding="utf-8").strip()) != first
         assert _core._servers["swap"]._tools[0].description == "rebuilt marker"
     finally:
-        from tools.mcp_tool_lifecycle import shutdown_mcp_servers
+        from tools.mcp.lifecycle import shutdown_mcp_servers
         shutdown_mcp_servers()
         loop._stop_mcp_loop()
-

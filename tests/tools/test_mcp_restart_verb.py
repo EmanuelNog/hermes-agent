@@ -52,9 +52,9 @@ def test_restart_respawns_the_named_server_from_the_rebuilt_file(monkeypatch, tm
         f"    cwd: {other}\n", encoding="utf-8")
     monkeypatch.setenv("HERMES_HOME", str(home))
 
-    from tools import mcp_tool_discovery as disc
-    from tools import mcp_tool_loop as _loop
-    from tools.mcp_tool_common import _core
+    from tools.mcp import discovery as disc
+    from tools.mcp import loop as _loop
+    from tools.mcp.common import _core
 
     def _pid(where):
         return int((where / "pid.txt").read_text(encoding="utf-8").strip())
@@ -75,6 +75,6 @@ def test_restart_respawns_the_named_server_from_the_rebuilt_file(monkeypatch, tm
         # A name that is not configured is a no-op, not an error.
         assert disc.restart_mcp_servers({"not-configured"}) == []
     finally:
-        from tools.mcp_tool_lifecycle import shutdown_mcp_servers
+        from tools.mcp.lifecycle import shutdown_mcp_servers
         shutdown_mcp_servers()
         _loop._stop_mcp_loop()

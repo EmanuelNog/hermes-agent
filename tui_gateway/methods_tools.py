@@ -1623,7 +1623,7 @@ def _(rid, params: dict) -> dict:
     name, servers, err = _mcp_named_server(rid, params)
     if err:
         return err
-    discovery = _tools_mod("tools.mcp_tool_discovery")
+    discovery = _tools_mod("tools.mcp.discovery")
     restarted = discovery.restart_mcp_servers({name})
     row = next((r for r in discovery.get_mcp_status(servers) if r.get("name") == name), {})
     status = row.get("status") or "configured"
