@@ -117,7 +117,7 @@ from gateway.platforms import api_server_room_grants as _room_grants
 from gateway.platforms import api_server_runs as _api_runs
 from gateway.platforms.api_server_openai_routes import OpenAICompatRoutesMixin
 from gateway.platforms.api_server_memory_sessions import ApiServerMemorySessions
-from gateway.platforms.api_server_search import search_messages
+from gateway.platforms.api_server_search import search_store
 from gateway.platforms.api_server_bot_chat import reset_local_title_owner
 from gateway.platforms.base import (
     MEDIA_TAG_CLEANUP_RE, BasePlatformAdapter, SendResult, _terminal_sentinel_start, is_network_accessible,
@@ -2763,17 +2763,14 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
         raw_roles = request.query.get("role") or ""
         roles = tuple(r.strip() for r in raw_roles.split(",") if r.strip()) or None
 
-        db = await self._ensure_session_db_async()
-        conn = await asyncio.to_thread(db._get_read_conn)
-        if conn is None:
+        store = await self._ensure_store_async()
+        if store is None:
             return _error_response("session store unavailable", 503, code="store_unavailable")
         try:
             hits = await asyncio.to_thread(
-                search_messages, conn, query, limit=limit, session_id=session, roles=roles)
+                search_store, store, query, limit=limit, session_id=session, roles=roles)
         except ValueError as err:
             return _error_response(str(err), 400, code="invalid_query")
-        finally:
-            await asyncio.to_thread(db._close_read_conn, conn)
         return web.json_response({"object": "hermes.search", "query": query,
                                   "returned": len(hits), "hits": hits})
 

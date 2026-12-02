@@ -11,7 +11,7 @@ Read-only by construction: one SELECT, no writes, no session creation.
 from __future__ import annotations
 
 import sqlite3
-from typing import Iterable, Sequence
+from typing import Any, Iterable, Sequence
 
 MAX_LIMIT = 100
 DEFAULT_LIMIT = 20
@@ -106,5 +106,49 @@ def search_messages(
             "timestamp": timestamp,
             "snippet": _redact(snip or ""),
             "session_title": title,
+        })
+    return hits
+
+
+def search_store(
+    store: Any,
+    query: str,
+    *,
+    limit: int | None = DEFAULT_LIMIT,
+    session_id: str | None = None,
+    roles: Sequence[str] | Iterable[str] | None = None,
+) -> list[dict]:
+    """The same hits as :func:`search_messages`, answered from a ``Persistence`` handle.
+
+    The route must not reach for a private raw connection: the store's public ``search``
+    repository already sanitizes the query and applies the filters, and ``sessions.get_title``
+    answers the title. Snippets are redacted here, at the boundary. Raises ``ValueError`` for an
+    empty query (a sanitizer rejection surfaces as ``ValueError`` too) so the handler answers 400.
+    """
+    text = (query or "").strip()
+    if not text:
+        raise ValueError("query is required")
+
+    session_ids = [session_id] if session_id and session_id != "*" else None
+    matches = store.search.search_messages(
+        text,
+        limit=_clamp_limit(limit),
+        role_filter=_roles(roles),
+        session_ids=session_ids,
+    )
+
+    titles: dict[Any, Any] = {}
+    hits: list[dict] = []
+    for match in matches:
+        sess = match.session_id
+        if sess not in titles:
+            titles[sess] = store.sessions.get_title(sess)
+        hits.append({
+            "session_id": sess,
+            "message_id": match.message_id,
+            "role": match.role,
+            "timestamp": match.timestamp,
+            "snippet": _redact(match.snippet or ""),
+            "session_title": titles[sess],
         })
     return hits
