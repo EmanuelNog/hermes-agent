@@ -9,10 +9,10 @@ the provider is unavailable.
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from tools.bot_desktop import placement
-from tools import browser_launcher
-from tools import browser_session as bs
-from tools import browser_session_cloud as bs_cloud
+from bots.desktop import placement
+from browser import launcher as browser_launcher
+from browser import session as bs
+from browser import session_cloud as bs_cloud
 
 _PINNED_CDP = "ws://127.0.0.1:9222/devtools/browser/pinned"
 _CLOUD_CDP = "ws://cloud.example/devtools/browser/cloud-1"
@@ -20,12 +20,12 @@ _CLOUD_CDP = "ws://cloud.example/devtools/browser/cloud-1"
 
 def _setup(monkeypatch, *, prefer_cloud, provider):
     monkeypatch.setattr(bs, "_active_sessions", {})
-    monkeypatch.setattr("tools.browser_session_lifecycle.start_cleanup_thread", lambda: None)
-    monkeypatch.setattr("tools.browser_session_lifecycle.update_session_activity", lambda t: None)
-    monkeypatch.setattr("tools.browser_session_cdp.ensure_cdp_supervisor", lambda task_id: None)
-    monkeypatch.setattr("tools.browser_session_cdp.get_cdp_override", lambda: _PINNED_CDP)
-    monkeypatch.setattr("tools.browser_session_cdp.resolve_cdp_override", lambda url: url)
-    monkeypatch.setattr("tools.bot_desktop.runtime.tool_placement", lambda: placement.GATEWAY)
+    monkeypatch.setattr("browser.session_lifecycle.start_cleanup_thread", lambda: None)
+    monkeypatch.setattr("browser.session_lifecycle.update_session_activity", lambda t: None)
+    monkeypatch.setattr("browser.session_cdp.ensure_cdp_supervisor", lambda task_id: None)
+    monkeypatch.setattr("browser.session_cdp.get_cdp_override", lambda: _PINNED_CDP)
+    monkeypatch.setattr("browser.session_cdp.resolve_cdp_override", lambda url: url)
+    monkeypatch.setattr("bots.desktop.runtime.tool_placement", lambda: placement.GATEWAY)
     monkeypatch.setattr(browser_launcher, "launch_chromium",
                         lambda key, **kw: (SimpleNamespace(cdp_url=_PINNED_CDP, pid=4242), None))
     monkeypatch.setattr(bs_cloud, "get_cloud_provider", lambda: provider)

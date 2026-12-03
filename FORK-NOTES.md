@@ -7,8 +7,38 @@ names it.
 
 | date | entry | state |
 |---|---|---|
+| 2026-12-03 | [Upstream port: adopt the module moves, drop the launch-route helpers](#2026-12-03--upstream-port-adopt-the-module-moves-drop-the-launch-route-helpers) | active |
 | 2026-11-25 | [Compaction: no archive index; upstream's ownership rule stands](#2026-11-25--compaction-no-archive-index-upstreams-ownership-rule-stands) | active |
 | 2026-11-14 | [Compaction: no async/prefetch; keep default compression](#2026-11-14--compaction-no-asyncprefetch-keep-default-compression) | active |
+
+---
+
+## 2026-12-03 — Upstream port: adopt the module moves, drop the launch-route helpers
+
+**Decision.** Upstream `177cf64315..30d00825fb` (3144 commits) is ported with four supersessions and
+one relocation:
+
+- `gateway/session_local_route.py` — the fork's `_picked_provider` / `_provider_default_model` /
+  `_bind_provider_default` are DELETED: upstream's `entry_default_model` (superseded by upstream
+  `#86978`) is one pick rule for the same case, and `gateway/session_local.py` already calls it.
+- `hermes_cli/anon_sign_in.py`, `gateway/slash_commands_login.py` — `has_nous_identity` is renamed
+  upstream to `holds_signed_in_account`; adopt upstream's call sites.
+- `scripts/code_health/measure.py` — adopt upstream's `measure` / `measure_base` / `_measure(applies)`
+  split, and keep the fork's 10-second stderr progress tick inside it (the tick is why a runaway
+  measure no longer reads as a hang).
+- `tools/browser_session.py` — now upstream's GENERATED shim for `browser/session.py`; the fork's
+  `browser.prefer_cloud` gate moves with the module into `browser/session.py`, pin-stays-as-fallback
+  behaviour unchanged, and its test follows the new module paths.
+
+**KEPT, re-audited this port:** the compaction label escape (upstream's symbol grep is still empty;
+`tests/agent/test_compaction_label_laundering.py` pins both `tail_mode` values), the typed summarizer
+input (byte-identical to upstream), `_review_fork_threshold_only` /
+`_note_declined_post_tool_compaction`, `tui_scroll_speed`.
+
+**Rejected.** Keeping the launch-route helpers beside `entry_default_model` (two implementations of
+one pick rule, permanent divergence in an upstream-owned file) and keeping `prefer_cloud` in a
+hand-written `tools/browser_session.py` (upstream's file is generated; a hand copy re-conflicts on
+every move).
 
 ---
 
