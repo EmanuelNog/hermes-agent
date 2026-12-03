@@ -23,7 +23,10 @@ _pending_create_keys: dict[str, str] = {}
 _pending_create_keys_lock = threading.Lock()
 
 _BASE_URL = "https://api.browser-use.com/api/v3"
-_DEFAULT_MANAGED_TIMEOUT_MINUTES = 5
+# Managed sessions must outlive one work batch: every provision is a fresh device on a new egress
+# IP, so a short server-side timeout forces a full re-login (and a fresh verification email) every
+# few minutes — the loudest signal an automated account can emit.
+_DEFAULT_MANAGED_TIMEOUT_MINUTES = 15
 _DEFAULT_MANAGED_PROXY_COUNTRY_CODE = "us"
 
 
