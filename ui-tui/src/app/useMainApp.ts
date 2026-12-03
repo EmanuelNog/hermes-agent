@@ -541,6 +541,7 @@ export function useMainApp(gw: GatewayClient) {
         compact: ui.compact,
         details: detailsVisible,
         inlineImages: ui.inlineImages,
+        inlineImageRows: ui.inlineImageMaxRows,
         leadGap: hasLeadGap(
           prevRenderedMsg(i => virtualRows[i]?.msg, index, {
             commandOverride: ui.detailsModeCommandOverride,
@@ -564,6 +565,7 @@ export function useMainApp(gw: GatewayClient) {
       toolsDetailsVisible,
       ui.compact,
       ui.inlineImages,
+      ui.inlineImageMaxRows,
       ui.detailsMode,
       ui.detailsModeCommandOverride,
       ui.sections,

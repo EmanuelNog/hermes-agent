@@ -366,6 +366,10 @@ export interface UiState {
   inlineDiffs: boolean
   // `display.inline_images` isn't off: transcript rows draw (and reserve rows for) their images.
   inlineImages: boolean
+  // `display.inline_image_max_cols/_rows`: the cell budget an image may occupy (defaults from
+  // config/limits.ts, clamped to the hard ceilings there).
+  inlineImageMaxCols: number
+  inlineImageMaxRows: number
   mouseTracking: MouseTrackingMode
   notice: Notice | null
   pasteCollapseLines: number

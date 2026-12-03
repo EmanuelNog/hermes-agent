@@ -1,6 +1,7 @@
 import { atom, computed } from 'nanostores'
 
 import { MOUSE_TRACKING } from '../config/env.js'
+import { INLINE_IMAGE_MAX_COLS, INLINE_IMAGE_MAX_ROWS } from '../config/limits.js'
 import { ZERO } from '../domain/usage.js'
 import { t } from '../i18n/runtime.js'
 import { bootTheme } from '../lib/themeBoot.js'
@@ -25,6 +26,8 @@ const buildUiState = (): UiState => ({
   liveSessionCount: 0,
   inlineDiffs: true,
   inlineImages: true,
+  inlineImageMaxCols: INLINE_IMAGE_MAX_COLS,
+  inlineImageMaxRows: INLINE_IMAGE_MAX_ROWS,
   mouseTracking: MOUSE_TRACKING,
   notice: null,
   pasteCollapseLines: 5,
@@ -50,6 +53,9 @@ export const $uiState = atom<UiState>(buildUiState())
 export const $uiTheme = computed($uiState, state => state.theme)
 export const $uiSessionId = computed($uiState, state => state.sid)
 export const $uiInlineImages = computed($uiState, state => state.inlineImages)
+/** Cell budget for one transcript image (`display.inline_image_max_cols/_rows`). */
+export const $uiInlineImageMaxCols = computed($uiState, state => state.inlineImageMaxCols)
+export const $uiInlineImageMaxRows = computed($uiState, state => state.inlineImageMaxRows)
 
 export const getUiState = () => $uiState.get()
 

@@ -32,11 +32,25 @@ from agent.terminal_image import (
 )
 
 _INDENT = "  "
-# Mirrors ui-tui/src/config/limits.ts INLINE_IMAGE_MAX_COLS/ROWS (the TUI's budget); keep them equal.
-_MAX_COLS = 64
-_MAX_ROWS = 16
+# DEFAULT cell budget, overridable by display.inline_image_max_cols/_rows.
+# Mirrors ui-tui/src/config/limits.ts INLINE_IMAGE_MAX_COLS/ROWS (the TUI's budget); keep the defaults equal.
+_MAX_COLS = 160
+_MAX_ROWS = 48
+_HARD_MAX_COLS = 400
+_HARD_MAX_ROWS = 200
 # Odds per launch of the "VS Code can show full images" hint: occasional, never every start.
 _VSCODE_HINT_ODDS = 0.2
+
+
+def _configured_cap(key: str, default: int, ceiling: int) -> int:
+    """``display.<key>`` from the live config as a positive int inside *ceiling*; else *default*."""
+    try:
+        from hermes_cli.config import load_config_readonly
+        display = (load_config_readonly() or {}).get("display")
+        value = int(str((display if isinstance(display, dict) else {}).get(key, default)).strip())
+    except Exception:  # config unreadable mid-startup: the default is always safe
+        return default
+    return default if value < 1 else min(value, ceiling)
 
 
 def _zero_width(seq: str) -> str:
@@ -86,9 +100,11 @@ def print_inline_images(cli, paths: Iterable) -> None:
     mode = resolve_inline_mode(getattr(cli, "_inline_images_mode", "auto"), overlays=True)
     if mode == "off":
         return
-    max_cols = min(_MAX_COLS, _terminal_columns() - len(_INDENT) - 1)
+    max_cols = min(_configured_cap("inline_image_max_cols", _MAX_COLS, _HARD_MAX_COLS),
+                   _terminal_columns() - len(_INDENT) - 1)
+    max_rows = _configured_cap("inline_image_max_rows", _MAX_ROWS, _HARD_MAX_ROWS)
     for path in filter(None, map(local_image_path, map(str, paths))):  # the same files the TUI draws
-        image = render_inline_image(path, mode=mode, max_cols=max_cols, max_rows=_MAX_ROWS)
+        image = render_inline_image(path, mode=mode, max_cols=max_cols, max_rows=max_rows)
         # One print per row, like the diff printer: a whole truecolor image in a single write
         # overruns the Windows console write and the tail rows are lost.
         for row, raw in image_rows(image) if image is not None else ():

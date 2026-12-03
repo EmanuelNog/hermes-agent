@@ -26,6 +26,15 @@ export const THINKING_COT_MAX = 160
 export const WHEEL_SCROLL_STEP = 1
 
 // Cell budget for an inline image in the transcript (see components/inlineImage.tsx).
-// Mirrors hermes_cli/cli_inline_images.py _MAX_COLS/_MAX_ROWS (the classic CLI's budget); keep them equal.
-export const INLINE_IMAGE_MAX_COLS = 64
-export const INLINE_IMAGE_MAX_ROWS = 16
+// These are the DEFAULTS; `display.inline_image_max_cols/_rows` overrides them live
+// (applyDisplay → uiStore → InlineImage). Mirrors hermes_cli/cli_inline_images.py
+// _MAX_COLS/_MAX_ROWS and tui_gateway/methods_images.py _MAX_PREVIEW_COLS/ROWS; keep the defaults equal.
+// One cell row is two image rows in unicode/half-block mode, so a taller number of rows buys real
+// vertical resolution, and INLINE_IMAGE_MAX_ROWS is also the height the virtual transcript reserves.
+export const INLINE_IMAGE_MAX_COLS = 160
+export const INLINE_IMAGE_MAX_ROWS = 48
+
+// Ceilings the gateway and the client both apply: a config typo cannot ask for a 4000-cell grid
+// whose JSON reply (8 ints per cell) would swamp the RPC channel.
+export const INLINE_IMAGE_HARD_MAX_COLS = 400
+export const INLINE_IMAGE_HARD_MAX_ROWS = 200
