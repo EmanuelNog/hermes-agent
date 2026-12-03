@@ -4,9 +4,8 @@ import { useStore } from '@nanostores/react'
 import { memo, useEffect, useState } from 'react'
 
 import { useGateway } from '../app/gatewayContext.js'
-import { $uiInlineImages } from '../app/uiStore.js'
+import { $uiInlineImageMaxCols, $uiInlineImageMaxRows, $uiInlineImages } from '../app/uiStore.js'
 import { TERMUX_TUI_MODE } from '../config/env.js'
-import { INLINE_IMAGE_MAX_COLS, INLINE_IMAGE_MAX_ROWS } from '../config/limits.js'
 import { transcriptBodyWidth, transcriptGutterWidth } from '../lib/inputMetrics.js'
 import { asRpcResult } from '../lib/rpc.js'
 import { detectTerminalGraphics } from '../lib/terminalGraphics.js'
@@ -42,7 +41,8 @@ const placed = new Map<string, string>()
 
 const sizeOf = (res: ImageRenderResult) => `${res.cols}x${res.rows}`
 
-const renderKey = (path: string, revision: string | undefined, cols: number) => `${path}\0${revision ?? ''}\0${cols}`
+const renderKey = (path: string, revision: string | undefined, cols: number, rows: number) =>
+  `${path}\0${revision ?? ''}\0${cols}x${rows}`
 
 /** A resolved render that paints correctly right now: for kitty, the terminal must hold its size. */
 const usableRender = (key: string): ImageRenderResult | null => {
@@ -73,9 +73,10 @@ const requestRender = (
   write: (data: string) => boolean,
   path: string,
   revision: string | undefined,
-  cols: number
+  cols: number,
+  rows: number
 ) => {
-  const key = renderKey(path, revision, cols)
+  const key = renderKey(path, revision, cols, rows)
   const cached = renders.get(key)
 
   // In flight, or still paintable. A kitty entry another size displaced has
@@ -88,7 +89,7 @@ const requestRender = (
 
   const entry: RenderEntry = {
     pending: gw
-      .request('image.render', { cols, graphics: IS_TTY, path, rows: INLINE_IMAGE_MAX_ROWS, terminal: TERMINAL })
+      .request('image.render', { cols, graphics: IS_TTY, path, rows, terminal: TERMINAL })
       .then(res => asRpcResult<ImageRenderResult>(res))
       .catch(() => null)
       .then(res => {
@@ -141,15 +142,19 @@ interface InlineImageProps {
 export const InlineImage = memo(function InlineImage({ cols, path, revision }: InlineImageProps) {
   const { gw } = useGateway()
   const { write } = useStdout()
-  const budget = Math.max(1, Math.min(INLINE_IMAGE_MAX_COLS, cols))
-  const key = renderKey(path, revision, budget)
+  // `display.inline_image_max_cols/_rows` (defaults in config/limits.ts): the width still never
+  // exceeds the transcript body, so a wide budget fills the pane instead of overflowing it.
+  const maxCols = useStore($uiInlineImageMaxCols)
+  const maxRows = useStore($uiInlineImageMaxRows)
+  const budget = Math.max(1, Math.min(maxCols, cols))
+  const key = renderKey(path, revision, budget, maxRows)
   // Seeded from a resolved render so a virtual-scroll remount has its real height on the first frame.
   const [image, setImage] = useState<ImageRenderResult | null>(() => usableRender(key))
 
   useEffect(() => {
     let live = true
 
-    void requestRender(gw, write, path, revision, budget).then(res => {
+    void requestRender(gw, write, path, revision, budget, maxRows).then(res => {
       if (live && res) {
         setImage(res)
       }
@@ -158,7 +163,7 @@ export const InlineImage = memo(function InlineImage({ cols, path, revision }: I
     return () => {
       live = false
     }
-  }, [budget, gw, path, revision, write])
+  }, [budget, gw, maxRows, path, revision, write])
 
   if (image?.mode === 'kitty' && image.color && image.placeholder?.length) {
     return <KittyImage color={image.color} placeholder={image.placeholder} />

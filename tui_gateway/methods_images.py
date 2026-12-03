@@ -7,10 +7,24 @@ rebound onto server.py's globals (method_ctx.bind_module) and reference them bar
 from .method_ctx import HandlerRegistry, bind_module
 
 _registry = HandlerRegistry()
+# DEFAULT cell budget for an inline image, overridable by display.inline_image_max_cols/_rows.
 # Mirrors ui-tui/src/config/limits.ts INLINE_IMAGE_MAX_COLS/ROWS: no client gets a bigger preview.
-_MAX_PREVIEW_COLS = 64
-_MAX_PREVIEW_ROWS = 16
+_MAX_PREVIEW_COLS = 160
+_MAX_PREVIEW_ROWS = 48
+# Hard ceilings: the reply carries 8 ints per cell, so a config typo must not swamp the channel.
+_HARD_MAX_PREVIEW_COLS = 400
+_HARD_MAX_PREVIEW_ROWS = 200
 method = _registry.method
+
+
+def _preview_cap(key: str, default: int, ceiling: int) -> int:
+    """``display.<key>`` as a positive int inside *ceiling*; a missing, bad or non-positive value is
+    *default*."""
+    try:
+        value = int(str(_display_cfg().get(key, default)).strip())
+    except (TypeError, ValueError):
+        return default
+    return default if value < 1 else min(value, ceiling)
 
 
 def _image_to_data_url(ref: str, cap: int):
@@ -110,8 +124,9 @@ def _(rid, params: dict) -> dict:
         cols, rows = int(params.get("cols") or 0), int(params.get("rows") or 0)
     except (TypeError, ValueError):
         return _err(rid, 4072, "cols and rows must be integers")
-    # A preview, whoever asks: past the TUI's own budget the reply grows by the cell (8 ints each).
-    cols, rows = min(cols, _MAX_PREVIEW_COLS), min(rows, _MAX_PREVIEW_ROWS)
+    # A preview, whoever asks: past the configured budget the reply grows by the cell (8 ints each).
+    cols = min(cols, _preview_cap("inline_image_max_cols", _MAX_PREVIEW_COLS, _HARD_MAX_PREVIEW_COLS))
+    rows = min(rows, _preview_cap("inline_image_max_rows", _MAX_PREVIEW_ROWS, _HARD_MAX_PREVIEW_ROWS))
     image = render_inline_image(path, mode=mode, max_cols=cols, max_rows=rows) if path else None
     if image is None:
         return _ok(rid, {"mode": "off"})

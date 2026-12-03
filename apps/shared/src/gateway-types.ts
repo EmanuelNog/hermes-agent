@@ -152,6 +152,9 @@ export interface ConfigDisplayConfig {
   inline_diffs?: boolean
   /** auto | kitty | iterm | unicode | off (YAML may hand `off` over as false). */
   inline_images?: boolean | string
+  /** Cell budget one inline transcript image may occupy (defaults 160 x 48). */
+  inline_image_max_cols?: number
+  inline_image_max_rows?: number
   /** UI language id (`en`, `pl`, `pt-br`); the TUI fetches its pack via `i18n.catalog`. */
   language?: string
   mouse_tracking?: boolean | null | number | string

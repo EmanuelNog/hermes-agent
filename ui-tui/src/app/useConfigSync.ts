@@ -2,6 +2,12 @@ import type { MouseTrackingMode } from '@hermes/ink'
 import type { ConfigFullResponse, ConfigMtimeResponse, ReloadMcpResponse } from '@hermes/shared/gateway-types'
 import { useEffect, useRef } from 'react'
 
+import {
+  INLINE_IMAGE_HARD_MAX_COLS,
+  INLINE_IMAGE_HARD_MAX_ROWS,
+  INLINE_IMAGE_MAX_COLS,
+  INLINE_IMAGE_MAX_ROWS
+} from '../config/limits.js'
 import { resolveDetailsMode, resolveSections } from '../domain/details.js'
 import type { GatewayClient } from '../gatewayClient.js'
 import { syncTuiLocale } from '../i18n/loader.js'
@@ -90,6 +96,14 @@ export const inlineImagesEnabled = (raw: unknown): boolean =>
   String(raw ?? '')
     .trim()
     .toLowerCase() !== 'off'
+
+/** One of `display.inline_image_max_cols/_rows`: a positive int inside the hard ceiling, else the
+ *  DEFAULT (a config typo must never shrink an image to nothing or ask for a 4000-cell grid). */
+export const inlineImageBudget = (raw: unknown, fallback: number, ceiling: number): number => {
+  const n = Math.trunc(Number(raw))
+
+  return Number.isFinite(n) && n >= 1 ? Math.min(n, ceiling) : fallback
+}
 
 // `display.mouse_tracking` accepts boolean (`true` ⇒ all modes, `false` ⇒ off)
 // for back-compat, plus the string presets `off|wheel|buttons|all` (aliases:
@@ -371,6 +385,22 @@ export const applyDisplay = (
     indicatorStyle: normalizeIndicatorStyle(d.tui_status_indicator),
     inlineDiffs: d.inline_diffs !== false,
     inlineImages: inlineImagesEnabled(d.inline_images),
+    // Same fail-safe as the approvals policy: a null config (transient RPC failure) keeps the last
+    // known budget instead of snapping every image back to the default size.
+    ...(cfg?.config
+      ? {
+          inlineImageMaxCols: inlineImageBudget(
+            d.inline_image_max_cols,
+            INLINE_IMAGE_MAX_COLS,
+            INLINE_IMAGE_HARD_MAX_COLS
+          ),
+          inlineImageMaxRows: inlineImageBudget(
+            d.inline_image_max_rows,
+            INLINE_IMAGE_MAX_ROWS,
+            INLINE_IMAGE_HARD_MAX_ROWS
+          )
+        }
+      : {}),
     mouseTracking: normalizeMouseTracking(d),
     pasteCollapseLines: _pasteCollapseLinesFromConfig(cfg),
     pasteCollapseChars: _pasteCollapseCharsFromConfig(cfg),

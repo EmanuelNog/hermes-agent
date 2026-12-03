@@ -7,7 +7,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { GatewayProvider } from '../app/gatewayContext.js'
 import type { GatewayServices } from '../app/interfaces.js'
+import { patchUiState, resetUiState } from '../app/uiStore.js'
 import { MessageLine } from '../components/messageLine.js'
+import { INLINE_IMAGE_MAX_ROWS } from '../config/limits.js'
 import type { GatewayClient } from '../gatewayClient.js'
 import { DEFAULT_THEME } from '../theme.js'
 import type { Msg } from '../types.js'
@@ -17,6 +19,7 @@ const unmounts: Array<() => void> = []
 
 afterEach(() => {
   unmounts.splice(0).forEach(fn => fn())
+  resetUiState()
   vi.restoreAllMocks()
 })
 
@@ -92,6 +95,8 @@ describe('inline transcript images', () => {
 
     expect(request).toHaveBeenCalledTimes(1)
     expect(request).toHaveBeenCalledWith('image.render', expect.objectContaining({ path: '/tmp/kitty-shot.png' }))
+    // The row asks for the configured row budget (display.inline_image_max_rows), not a literal.
+    expect(request).toHaveBeenCalledWith('image.render', expect.objectContaining({ rows: INLINE_IMAGE_MAX_ROWS }))
     expect(terminal.mock.calls.filter(([data]) => data === transmit)).toHaveLength(1)
     // Both rows of both copies: the shared image is painted by placeholder cells.
     expect(
@@ -132,6 +137,20 @@ describe('inline transcript images', () => {
       narrow,
       wide
     ])
+  })
+
+  it('draws at the cell budget applyDisplay put on $uiState', async () => {
+    // `display.inline_image_max_cols/_rows`: a TUI would otherwise always ask for the old 64x16.
+    patchUiState({ inlineImageMaxCols: 20, inlineImageMaxRows: 7 })
+
+    const { request } = mount([{ images: ['/tmp/budget.png'], kind: 'image', role: 'system', text: '' }], {
+      mode: 'off'
+    })
+
+    await settle()
+    const [, params] = request.mock.calls[0] as [string, { cols: number; rows: number }]
+    expect(params.rows).toBe(7)
+    expect(params.cols).toBeLessThanOrEqual(20)
   })
 
   it("draws half-blocks under a user turn's attachment", async () => {

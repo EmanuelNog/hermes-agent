@@ -70,11 +70,11 @@ export const wrappedLines = (text: string, width: number, maxLines: number = MAX
 // Until an image row mounts and Yoga measures it, assume full-height images,
 // unless `display.inline_images` is off and none will draw. A row's
 // attachments sit under its text after a one-row gap.
-const imageRows = (msg: Msg, inlineImages: boolean) =>
-  inlineImages && msg.images?.length ? 1 + msg.images.length * INLINE_IMAGE_MAX_ROWS : 0
+const imageRows = (msg: Msg, inlineImages: boolean, rows: number) =>
+  inlineImages && msg.images?.length ? 1 + msg.images.length * rows : 0
 
 // Rows whose height doesn't depend on wrapped text; null for the rest.
-const fixedKindHeight = (msg: Msg, leadGap: boolean, inlineImages: boolean): null | number => {
+const fixedKindHeight = (msg: Msg, leadGap: boolean, inlineImages: boolean, imageRowCount: number): null | number => {
   if (msg.kind === 'intro') {
     return msg.info?.version ? 9 : 5
   }
@@ -89,7 +89,7 @@ const fixedKindHeight = (msg: Msg, leadGap: boolean, inlineImages: boolean): nul
 
   // A tool's image: no text line and no gap above it, only its group boundary.
   if (msg.kind === 'image') {
-    return inlineImages ? (msg.images?.length ?? 0) * INLINE_IMAGE_MAX_ROWS + (leadGap ? 1 : 0) : 0
+    return inlineImages ? (msg.images?.length ?? 0) * imageRowCount + (leadGap ? 1 : 0) : 0
   }
 
   return null
@@ -102,6 +102,9 @@ export const estimatedMsgHeight = (
     compact,
     details,
     inlineImages = true,
+    // `display.inline_image_max_rows` (uiState.inlineImageMaxRows): the tallest an image row can be,
+    // which is what an unmounted row must reserve.
+    inlineImageRows = INLINE_IMAGE_MAX_ROWS,
     leadGap = false,
     thinkingVisible = details,
     thinkingExpanded = thinkingVisible,
@@ -112,6 +115,7 @@ export const estimatedMsgHeight = (
     compact: boolean
     details: boolean
     inlineImages?: boolean
+    inlineImageRows?: number
     leadGap?: boolean
     thinkingExpanded?: boolean
     thinkingVisible?: boolean
@@ -120,7 +124,7 @@ export const estimatedMsgHeight = (
     withSeparator?: boolean
   }
 ) => {
-  const fixed = fixedKindHeight(msg, leadGap, inlineImages)
+  const fixed = fixedKindHeight(msg, leadGap, inlineImages, inlineImageRows)
 
   if (fixed !== null) {
     return fixed
@@ -155,7 +159,7 @@ export const estimatedMsgHeight = (
     }
   }
 
-  h += imageRows(msg, inlineImages)
+  h += imageRows(msg, inlineImages, inlineImageRows)
 
   if (msg.role === 'user' || msg.kind === 'diff') {
     // Top + bottom blank line.

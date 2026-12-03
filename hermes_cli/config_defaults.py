@@ -863,6 +863,13 @@ DEFAULT_CONFIG = {
         "persist_prompts": True,  # one-line scrollback summary of resolved approval/clarify prompts
         "inline_diffs": True,     # inline diff previews for write_file/patch/skill_manage
         "inline_images": "auto",  # CLI/TUI transcript images (attachments, tool results): auto|kitty|iterm|unicode|off
+        # Cell budget one inline transcript image may occupy (cols x rows). 1 cell row = 2 image
+        # rows in unicode/half-block mode, so rows is the height in terminal lines. Both are
+        # clamped to a hard ceiling (400 x 200) by the gateway; raising them trades transcript
+        # space for fidelity. The TUI reads them live (applyDisplay); the classic CLI reads them
+        # per print. Defaults mirror ui-tui/src/config/limits.ts.
+        "inline_image_max_cols": 160,
+        "inline_image_max_rows": 48,
         # Append a one-line advisory to the final response when a write_file/patch failed this turn
         # and was never superseded by a successful write to the same path (catches "half the
         # parallel patches failed, model claims success").

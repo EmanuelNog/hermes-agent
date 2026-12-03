@@ -106,3 +106,23 @@ def test_pinned_kitty_in_tmux_wraps_the_transmit_for_passthrough(scrollback, pho
     print_inline_images(type("Cli", (), {"_inline_images_mode": "kitty"})(), [photo])
     painted = scrollback.getvalue()
     assert painted.count("\x1bPtmux;\x1b\x1b_G") == 1 and "\x1b_G" not in painted.replace("\x1b\x1b_G", "")
+
+def test_the_configured_cell_budget_drives_the_printer(monkeypatch):
+    from hermes_cli import cli_inline_images as mod
+
+    monkeypatch.setattr("hermes_cli.config.load_config_readonly", lambda: {
+        "display": {"inline_image_max_cols": 12, "inline_image_max_rows": 4}})
+    assert mod._configured_cap("inline_image_max_cols", mod._MAX_COLS, mod._HARD_MAX_COLS) == 12
+    assert mod._configured_cap("inline_image_max_rows", mod._MAX_ROWS, mod._HARD_MAX_ROWS) == 4
+
+
+def test_an_absurd_or_junk_cell_budget_never_wins(monkeypatch):
+    from hermes_cli import cli_inline_images as mod
+
+    monkeypatch.setattr("hermes_cli.config.load_config_readonly", lambda: {
+        "display": {"inline_image_max_cols": 9999, "inline_image_max_rows": "0"}})
+    assert mod._configured_cap("inline_image_max_cols", mod._MAX_COLS, mod._HARD_MAX_COLS) == mod._HARD_MAX_COLS
+    assert mod._configured_cap("inline_image_max_rows", mod._MAX_ROWS, mod._HARD_MAX_ROWS) == mod._MAX_ROWS
+
+    monkeypatch.setattr("hermes_cli.config.load_config_readonly", lambda: {"display": "not-a-dict"})
+    assert mod._configured_cap("inline_image_max_cols", mod._MAX_COLS, mod._HARD_MAX_COLS) == mod._MAX_COLS

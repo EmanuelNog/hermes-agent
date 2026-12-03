@@ -11,8 +11,14 @@ import {
   normalizeStatusBar,
   syncMcpReload
 } from '../app/useConfigSync.js'
-import { currentScrollSpeedBase, setScrollSpeedBase } from '../lib/wheelAccel.js'
+import {
+  INLINE_IMAGE_HARD_MAX_COLS,
+  INLINE_IMAGE_HARD_MAX_ROWS,
+  INLINE_IMAGE_MAX_COLS,
+  INLINE_IMAGE_MAX_ROWS
+} from '../config/limits.js'
 import { $programResumeEnabled } from '../lib/programResume.js'
+import { currentScrollSpeedBase, setScrollSpeedBase } from '../lib/wheelAccel.js'
 
 describe('applyDisplay', () => {
   beforeEach(() => {
@@ -614,5 +620,47 @@ describe('hydrateVoiceMode (T9)', () => {
     request.mockClear()
     await hydrateVoiceMode({ isCanonical: false, request } as never, setVoiceEnabled, { isCurrent: () => true, sid: 's1' })
     expect(request).not.toHaveBeenCalled()
+  })
+})
+
+describe('applyDisplay → inline image budget', () => {
+  beforeEach(() => {
+    resetUiState()
+  })
+
+  it('defaults to the caps in config/limits.ts', () => {
+    applyDisplay({ config: { display: {} } }, vi.fn())
+
+    expect($uiState.get().inlineImageMaxCols).toBe(INLINE_IMAGE_MAX_COLS)
+    expect($uiState.get().inlineImageMaxRows).toBe(INLINE_IMAGE_MAX_ROWS)
+  })
+
+  it('takes display.inline_image_max_cols/_rows and applies the hard ceilings', () => {
+    applyDisplay({ config: { display: { inline_image_max_cols: 100, inline_image_max_rows: 30 } } }, vi.fn())
+    expect($uiState.get().inlineImageMaxCols).toBe(100)
+    expect($uiState.get().inlineImageMaxRows).toBe(30)
+
+    applyDisplay(
+      { config: { display: { inline_image_max_cols: INLINE_IMAGE_HARD_MAX_COLS + 1, inline_image_max_rows: 5000 } } },
+      vi.fn()
+    )
+    expect($uiState.get().inlineImageMaxCols).toBe(INLINE_IMAGE_HARD_MAX_COLS)
+    expect($uiState.get().inlineImageMaxRows).toBe(INLINE_IMAGE_HARD_MAX_ROWS)
+  })
+
+  it('keeps the default for a zero, negative or junk budget instead of collapsing the image', () => {
+    for (const bad of [0, -5, 'wide', null, undefined]) {
+      applyDisplay({ config: { display: { inline_image_max_cols: bad, inline_image_max_rows: bad } } }, vi.fn())
+      expect($uiState.get().inlineImageMaxCols).toBe(INLINE_IMAGE_MAX_COLS)
+      expect($uiState.get().inlineImageMaxRows).toBe(INLINE_IMAGE_MAX_ROWS)
+    }
+  })
+
+  it('lets a transient config failure keep the last known budget', () => {
+    applyDisplay({ config: { display: { inline_image_max_cols: 90, inline_image_max_rows: 20 } } }, vi.fn())
+    applyDisplay(null, vi.fn())
+
+    expect($uiState.get().inlineImageMaxCols).toBe(90)
+    expect($uiState.get().inlineImageMaxRows).toBe(20)
   })
 })
