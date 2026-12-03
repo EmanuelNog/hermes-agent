@@ -38,3 +38,9 @@ export const INLINE_IMAGE_MAX_ROWS = 48
 // whose JSON reply (8 ints per cell) would swamp the RPC channel.
 export const INLINE_IMAGE_HARD_MAX_COLS = 400
 export const INLINE_IMAGE_HARD_MAX_ROWS = 200
+
+// Sub-pixel packing for the unicode renderer (`display.inline_image_glyphs`): "quadrant" packs
+// 2x2 sub-pixels into a cell (double horizontal detail, two colours per cell), "half" packs 1x2.
+// Both are block characters, so both work in any terminal and inside tmux.
+export const INLINE_IMAGE_DEFAULT_GLYPHS = 'quadrant'
+export type InlineImageGlyphs = 'half' | 'quadrant'

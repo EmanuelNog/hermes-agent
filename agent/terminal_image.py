@@ -284,6 +284,106 @@ def encode_unicode(image, *, target_cols: int) -> str:
                      for row in downscale_cells(image, target_cols=target_cols))
 
 
+# ── Quadrant packing: 2×2 sub-pixels per cell ────────────────────────────────
+#
+# A cell carries ONE glyph in ONE colour over ONE background, so four sub-pixels must collapse
+# to two colours: pick the colour pair whose nearest-colour assignment has the least squared
+# error, then draw the quadrant glyph of the pixels that round to the foreground. Compared with
+# half-blocks (1×2 sub-pixels) this doubles horizontal detail and keeps two colours per cell;
+# the vertical sampling is unchanged. The glyphs are the U+2580–U+259F block elements, which the
+# Omarchy terminal font (JetBrainsMono) covers — the U+1FB00 sextants it does NOT.
+
+# Indexed by the 4-bit mask of filled sub-cells: 1 upper-left, 2 upper-right, 4 lower-left,
+# 8 lower-right.
+_QUADRANT_GLYPHS = (
+    " ", "▘", "▝", "▀", "▖", "▌", "▞", "▛",
+    "▗", "▚", "▐", "▜", "▄", "▙", "▟", "█",
+)
+_QUADRANT_BITS = (1, 2, 4, 8)
+
+
+def _rgb_distance2(a, b) -> int:
+    return (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2
+
+
+def _rgb(px) -> tuple[int, int, int]:
+    return (int(px[0]), int(px[1]), int(px[2]))
+
+
+def quadrant_cell(pixels) -> tuple[str, tuple[int, int, int] | None, tuple[int, int, int] | None]:
+    """``(glyph, fg, bg)`` for one cell's four ``(upper-left, upper-right, lower-left, lower-right)``
+    RGBA pixels. ``bg`` is ``None`` when the glyph's background is not painted (transparent, or a
+    full block), so an image on a transparent background does not rim itself in black.
+    """
+    opaque = [(bit, px) for bit, px in zip(_QUADRANT_BITS, pixels) if px[3] >= 32]
+    if not opaque:
+        return " ", None, None
+    if len(opaque) == 1:
+        bit, px = opaque[0]
+        return _QUADRANT_GLYPHS[bit], _rgb(px), None
+    best: tuple[int, int, tuple[int, int, int], tuple[int, int, int]] | None = None
+    for i in range(len(opaque)):
+        for j in range(i + 1, len(opaque)):
+            fg_c, bg_c = _rgb(opaque[i][1]), _rgb(opaque[j][1])
+            mask, err = 0, 0
+            for bit, px in opaque:
+                d_fg, d_bg = _rgb_distance2(px, fg_c), _rgb_distance2(px, bg_c)
+                if d_fg <= d_bg:
+                    mask |= bit
+                err += min(d_fg, d_bg)
+            if best is None or err < best[0]:
+                best = (err, mask, fg_c, bg_c)
+    assert best is not None  # two opaque pixels always yield a pair
+    _, mask, fg, bg = best
+    if mask == 0:  # nothing rounds to the foreground colour: paint the other one as background
+        return " ", None, bg
+    if mask == 15:  # one colour covers the whole cell
+        return "█", fg, None
+    return _QUADRANT_GLYPHS[mask], fg, bg
+
+
+def downscale_quad_cells(image, *, target_cols: int, rows: int | None = None) -> list[list[tuple]]:
+    """Downscale to rows of quadrant cells, each holding four RGBA sub-pixels.
+
+    A sub-pixel is half a cell wide and half a cell tall, so the sub-pixel canvas ``2*cols``×``2*rows``
+    spans exactly the same physical box as the half-block one (``cols``×``2*rows``), and the image
+    keeps its aspect at the same cell budget.
+    """
+    from PIL import Image
+
+    if rows is None:
+        target_cols = max(2, target_cols)
+        target_rows = max(1, round(target_cols * (image.height / max(1, image.width)) * 0.5))
+    else:
+        target_cols, target_rows = max(1, target_cols), max(1, rows)
+    px = image.resize((target_cols * 2, target_rows * 2), Image.LANCZOS).convert("RGBA").load()
+    return [
+        [(px[x * 2, y * 2], px[x * 2 + 1, y * 2], px[x * 2, y * 2 + 1], px[x * 2 + 1, y * 2 + 1])
+         for x in range(target_cols)]
+        for y in range(target_rows)
+    ]
+
+
+def quadrant_block(glyph: str, fg, bg) -> str:
+    """One truecolor ANSI quadrant cell; ``fg``/``bg`` ``None`` leave that layer alone."""
+    if glyph == " " and fg is None and bg is None:
+        return "\x1b[0m "
+    out = ["\x1b[0m"]
+    if fg is not None:
+        out.append(f"\x1b[38;2;{fg[0]};{fg[1]};{fg[2]}m")
+    if bg is not None:
+        out.append(f"\x1b[48;2;{bg[0]};{bg[1]};{bg[2]}m")
+    return "".join(out) + glyph
+
+
+def encode_quadrants(image, *, target_cols: int) -> str:
+    """Truecolor ANSI quadrant blocks (one char = 2×2 sub-pixels)."""
+    return "\n".join(
+        "".join(quadrant_block(*quadrant_cell(cell)) for cell in row) + "\x1b[0m"
+        for row in downscale_quad_cells(image, target_cols=target_cols)
+    )
+
+
 # ── Inline images ────────────────────────────────────────────────────────────
 
 # Names accepted by ``display.inline_images``.
@@ -390,7 +490,9 @@ class InlineImage:
     """One image laid out on a ``cols``×``rows`` cell grid.
 
     kitty mode: send ``transmit`` once, then paint ``placeholder`` rows in ``color``.
-    unicode mode: paint ``cells`` as half-blocks.
+    unicode mode: paint ``cells`` as half-blocks (``glyphs="half"``, cells are
+    ``(top, bottom)`` RGBA pairs) or quadrant blocks (``glyphs="quadrant"``, cells are
+    ``(glyph, fg, bg)`` with ``fg``/``bg`` ``None`` when that layer is not painted).
     """
 
     mode: str
@@ -399,7 +501,9 @@ class InlineImage:
     color: str = ""
     transmit: str = ""
     placeholder: list[str] = field(default_factory=list)
-    cells: list[list[Cell]] = field(default_factory=list)
+    # Half-block rows hold `(top, bottom)` RGBA pairs; quadrant rows hold `(glyph, fg, bg)`.
+    cells: list[list] = field(default_factory=list)
+    glyphs: str = "half"
 
 
 def _image_id(path: Path, cols: int, rows: int) -> int:
@@ -451,11 +555,13 @@ def _decode_preview(source: Path, *, max_cols: int, max_rows: int):
     return image, cols, rows
 
 
-def render_inline_image(path: str | Path, *, mode: str, max_cols: int, max_rows: int) -> InlineImage | None:
+def render_inline_image(path: str | Path, *, mode: str, max_cols: int, max_rows: int,
+                        glyphs: str = "half") -> InlineImage | None:
     """Lay out the image at *path* for *mode* (``kitty``/``iterm``/``unicode``); ``None`` when it can't be shown.
 
     ``iterm`` returns a ``transmit`` pinned to exactly ``cols``×``rows`` cells for a painter that
-    reserved those rows; it draws at the cursor and owns no text cells.
+    reserved those rows; it draws at the cursor and owns no text cells. ``glyphs`` picks the
+    unicode packing: ``half`` (1×2 sub-pixels) or ``quadrant`` (2×2).
     """
     if mode not in ("kitty", "iterm", "unicode") or max_cols < 1 or max_rows < 1:
         return None
@@ -463,6 +569,10 @@ def render_inline_image(path: str | Path, *, mode: str, max_cols: int, max_rows:
         source = Path(path)
         image, cols, rows = _decode_preview(source, max_cols=max_cols, max_rows=max_rows)
         if mode == "unicode":
+            if glyphs == "quadrant":
+                cells = [[quadrant_cell(cell) for cell in row]
+                         for row in downscale_quad_cells(image, target_cols=cols, rows=rows)]
+                return InlineImage(mode=mode, cols=cols, rows=rows, cells=cells, glyphs="quadrant")
             return InlineImage(mode=mode, cols=cols, rows=rows, cells=downscale_cells(image, target_cols=cols, rows=rows))
         if mode == "iterm":
             return InlineImage(mode=mode, cols=cols, rows=rows, transmit=encode_iterm(image, cols=cols, rows=rows))

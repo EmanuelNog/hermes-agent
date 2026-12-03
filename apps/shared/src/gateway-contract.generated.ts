@@ -933,10 +933,12 @@ export interface ImageRenderParams {
   rows: number
   graphics?: boolean
   terminal?: 'kitty' | 'unicode'
+  glyphs?: 'half' | 'quadrant'
 }
-/** ``mode`` follows ``display.inline_images``. ``kitty``: write ``transmit`` once, then paint ``placeholder`` rows in ``color``. ``unicode``: paint ``cells`` (``[tr,tg,tb,ta, br,bg,bb,ba]``) as half-blocks. ``off``: inline images are disabled or the file is not a readable image. */
+/** ``mode`` follows ``display.inline_images``. ``kitty``: write ``transmit`` once, then paint ``placeholder`` rows in ``color``. ``unicode``: paint ``cells`` as half-blocks (``[tr,tg,tb,ta, br,bg,bb,ba]``), or — when ``glyphs`` is ``quadrant`` — as quadrant blocks (``[codepoint, r,g,b, br,bg,bb]``, ``-1`` where a layer is not painted). ``off``: inline images are disabled or the file is not a readable image. */
 export interface ImageRenderResult {
   mode: 'kitty' | 'unicode' | 'off'
+  glyphs?: 'half' | 'quadrant' | null
   cols?: number | null
   rows?: number | null
   color?: string | null

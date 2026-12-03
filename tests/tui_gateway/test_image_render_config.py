@@ -70,3 +70,20 @@ def test_a_junk_budget_falls_back_to_the_default(tmp_path, monkeypatch):
     expected = _grid_for(4096, 4096, max_cols=methods_images._MAX_PREVIEW_COLS,
                          max_rows=methods_images._MAX_PREVIEW_ROWS)
     assert (result["cols"], result["rows"]) == expected
+
+def test_quadrant_glyphs_ride_the_request_and_shape_the_cells(tmp_path, monkeypatch):
+    _home(tmp_path, monkeypatch, "  inline_images: unicode\n")
+    photo = tmp_path / "photo.png"
+    PIL.new("RGBA", (64, 64), (10, 20, 30, 255)).save(photo)
+
+    quadrant = _call({"path": str(photo), "cols": 8, "rows": 4, "glyphs": "quadrant"})
+    assert quadrant["mode"] == "unicode" and quadrant["glyphs"] == "quadrant"
+    assert (quadrant["cols"], quadrant["rows"]) == (8, 4)
+    cell = quadrant["cells"][0][0]
+    assert len(cell) == 7 and 32 <= cell[0] <= 0x259F  # [codepoint, r,g,b, br,bg,bb]
+
+    # A client that does not ask keeps the historical half-block cells: this is an additive
+    # payload, not a swap, because an older desktop build paints `cells` as (top, bottom) pairs.
+    half = _call({"path": str(photo), "cols": 8, "rows": 4})
+    assert half.get("glyphs") is None
+    assert len(half["cells"][0][0]) == 8

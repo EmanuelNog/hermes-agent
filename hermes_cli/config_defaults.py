@@ -870,6 +870,10 @@ DEFAULT_CONFIG = {
         # per print. Defaults mirror ui-tui/src/config/limits.ts.
         "inline_image_max_cols": 160,
         "inline_image_max_rows": 48,
+        # Sub-pixel packing for the unicode (non-kitty) renderer: "quadrant" packs 2x2 sub-pixels
+        # into each cell (double horizontal detail, two colours per cell) where "half" packs 1x2.
+        # Both are plain block characters, so this works in any terminal, including inside tmux.
+        "inline_image_glyphs": "quadrant",
         # Append a one-line advisory to the final response when a write_file/patch failed this turn
         # and was never superseded by a successful write to the same path (catches "half the
         # parallel patches failed, model claims success").

@@ -641,14 +641,20 @@ class ImageRenderParams(Params):
     # The client's own ``auto`` pick from its terminal's env (ui-tui lib/terminalGraphics.ts); the
     # gateway's env names no client's terminal.
     terminal: Literal["kitty", "unicode"] = "unicode"
+    # How the unicode mode packs sub-pixels into a cell: ``half`` (1x2, the historical shape) or
+    # ``quadrant`` (2x2). A client that does not send it gets half-blocks.
+    glyphs: Literal["half", "quadrant"] = "half"
 
 
 class ImageRenderResult(Result):
     """``mode`` follows ``display.inline_images``. ``kitty``: write ``transmit`` once, then paint
-    ``placeholder`` rows in ``color``. ``unicode``: paint ``cells`` (``[tr,tg,tb,ta, br,bg,bb,ba]``)
-    as half-blocks. ``off``: inline images are disabled or the file is not a readable image."""
+    ``placeholder`` rows in ``color``. ``unicode``: paint ``cells`` as half-blocks
+    (``[tr,tg,tb,ta, br,bg,bb,ba]``), or — when ``glyphs`` is ``quadrant`` — as quadrant blocks
+    (``[codepoint, r,g,b, br,bg,bb]``, ``-1`` where a layer is not painted). ``off``: inline images
+    are disabled or the file is not a readable image."""
 
     mode: Literal["kitty", "unicode", "off"]
+    glyphs: Literal["half", "quadrant"] | None = None
     cols: int | None = None
     rows: int | None = None
     color: str | None = None

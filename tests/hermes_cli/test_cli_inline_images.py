@@ -126,3 +126,24 @@ def test_an_absurd_or_junk_cell_budget_never_wins(monkeypatch):
 
     monkeypatch.setattr("hermes_cli.config.load_config_readonly", lambda: {"display": "not-a-dict"})
     assert mod._configured_cap("inline_image_max_cols", mod._MAX_COLS, mod._HARD_MAX_COLS) == mod._MAX_COLS
+
+def test_quadrant_glyphs_are_what_the_scrollback_printer_draws(scrollback, photo, monkeypatch):
+    from hermes_cli import cli_inline_images as mod
+
+    monkeypatch.setattr("hermes_cli.config.load_config_readonly",
+                        lambda: {"display": {"inline_image_glyphs": "quadrant"}})
+    assert mod._configured_glyphs() == "quadrant"
+
+    image = render_inline_image(photo, mode="unicode", max_cols=12, max_rows=4, glyphs="quadrant")
+    assert image is not None
+    rows = image_rows(image)
+    assert len(rows) == image.rows
+    blocks = "▘▝▀▖▌▞▛▗▚▐▜▄▙▟█"
+    assert any(ch in row for row, _raw in rows for ch in blocks)
+
+    # `half` still opts back into the old 1x2 packing, and a missing/junk value means quadrant.
+    monkeypatch.setattr("hermes_cli.config.load_config_readonly",
+                        lambda: {"display": {"inline_image_glyphs": "half"}})
+    assert mod._configured_glyphs() == "half"
+    monkeypatch.setattr("hermes_cli.config.load_config_readonly", lambda: {"display": {}})
+    assert mod._configured_glyphs() == "quadrant"

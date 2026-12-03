@@ -113,8 +113,9 @@ def _(rid, params: dict) -> dict:
 @method("image.render")
 def _(rid, params: dict) -> dict:
     """Params: ``path``, ``cols``/``rows`` (cell budget), ``graphics`` (client owns a real
-    terminal), ``terminal`` (the client's own protocol pick). Result: ``{mode, cols, rows, ...}``
-    — see ``ImageRenderResult``."""
+    terminal), ``terminal`` (the client's own protocol pick), ``glyphs`` (``half`` or ``quadrant``;
+    a client that does not send it gets the historical half-block cells). Result: ``{mode, cols,
+    rows, ...}`` — see ``ImageRenderResult``."""
     from agent.terminal_image import local_image_path, render_inline_image, resolve_inline_mode
     # The client's terminal, never this process's env: one gateway serves many clients.
     mode = resolve_inline_mode(_display_cfg().get("inline_images", "auto"), graphics=params.get("graphics") is True,
@@ -124,17 +125,29 @@ def _(rid, params: dict) -> dict:
         cols, rows = int(params.get("cols") or 0), int(params.get("rows") or 0)
     except (TypeError, ValueError):
         return _err(rid, 4072, "cols and rows must be integers")
+    glyphs = "quadrant" if str(params.get("glyphs") or "").strip().lower() == "quadrant" else "half"
     # A preview, whoever asks: past the configured budget the reply grows by the cell (8 ints each).
     cols = min(cols, _preview_cap("inline_image_max_cols", _MAX_PREVIEW_COLS, _HARD_MAX_PREVIEW_COLS))
     rows = min(rows, _preview_cap("inline_image_max_rows", _MAX_PREVIEW_ROWS, _HARD_MAX_PREVIEW_ROWS))
-    image = render_inline_image(path, mode=mode, max_cols=cols, max_rows=rows) if path else None
+    image = render_inline_image(path, mode=mode, max_cols=cols, max_rows=rows, glyphs=glyphs) if path else None
     if image is None:
         return _ok(rid, {"mode": "off"})
     if image.mode == "kitty":
         return _ok(rid, {"mode": "kitty", "cols": image.cols, "rows": image.rows, "color": image.color,
                          "transmit": image.transmit, "placeholder": image.placeholder})
+    if image.glyphs == "quadrant":
+        return _ok(rid, {"mode": "unicode", "glyphs": "quadrant", "cols": image.cols, "rows": image.rows,
+                         "cells": [[_quadrant_cell_wire(cell) for cell in row] for row in image.cells]})
     return _ok(rid, {"mode": "unicode", "cols": image.cols, "rows": image.rows,
                      "cells": [[[*top, *bottom] for top, bottom in row] for row in image.cells]})
+
+
+def _quadrant_cell_wire(cell) -> list[int]:
+    """``[codepoint, r, g, b, br, bg, bb]`` — ``-1`` where a layer is not painted, so the payload
+    stays integer-only while still carrying the glyph the painter must draw."""
+    glyph, fg, bg = cell
+    return [ord(glyph), *([*fg] if fg is not None else [-1, -1, -1]),
+            *([*bg] if bg is not None else [-1, -1, -1])]
 
 
 def register(server) -> None:

@@ -27,6 +27,7 @@ from agent.terminal_image import (
     half_block,
     local_image_path,
     probe_vscode_images,
+    quadrant_block,
     render_inline_image,
     resolve_inline_mode,
 )
@@ -53,6 +54,17 @@ def _configured_cap(key: str, default: int, ceiling: int) -> int:
     return default if value < 1 else min(value, ceiling)
 
 
+def _configured_glyphs() -> str:
+    """``display.inline_image_glyphs``: ``quadrant`` (2x2 sub-pixels) unless it says ``half``."""
+    try:
+        from hermes_cli.config import load_config_readonly
+        display = (load_config_readonly() or {}).get("display")
+        value = str((display if isinstance(display, dict) else {}).get("inline_image_glyphs", "quadrant"))
+    except Exception:
+        return "quadrant"
+    return "half" if value.strip().lower() == "half" else "quadrant"
+
+
 def _zero_width(seq: str) -> str:
     return f"\001{seq}\002"
 
@@ -77,6 +89,9 @@ def image_rows(image: InlineImage) -> list[tuple[str, str]]:
         up = f"\x1b[{image.rows - 1}A" if image.rows > 1 else ""
         draw = f"\x1b7{up}\x1b[{len(_INDENT)}C{_passthrough(image.transmit)}\x1b8"
         return [("", "")] * (image.rows - 1) + [("", draw)]
+    if image.glyphs == "quadrant":
+        return [(_INDENT + "".join(quadrant_block(*cell) for cell in row) + "\x1b[0m", "")
+                for row in image.cells]
     return [(_INDENT + "".join(half_block(t, b) for t, b in row) + "\x1b[0m", "") for row in image.cells]
 
 
@@ -103,8 +118,9 @@ def print_inline_images(cli, paths: Iterable) -> None:
     max_cols = min(_configured_cap("inline_image_max_cols", _MAX_COLS, _HARD_MAX_COLS),
                    _terminal_columns() - len(_INDENT) - 1)
     max_rows = _configured_cap("inline_image_max_rows", _MAX_ROWS, _HARD_MAX_ROWS)
+    glyphs = _configured_glyphs()
     for path in filter(None, map(local_image_path, map(str, paths))):  # the same files the TUI draws
-        image = render_inline_image(path, mode=mode, max_cols=max_cols, max_rows=max_rows)
+        image = render_inline_image(path, mode=mode, max_cols=max_cols, max_rows=max_rows, glyphs=glyphs)
         # One print per row, like the diff printer: a whole truecolor image in a single write
         # overruns the Windows console write and the tail rows are lost.
         for row, raw in image_rows(image) if image is not None else ():

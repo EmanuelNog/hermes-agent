@@ -4,7 +4,7 @@ import { useStore } from '@nanostores/react'
 import { memo, useEffect, useState } from 'react'
 
 import { useGateway } from '../app/gatewayContext.js'
-import { $uiInlineImageMaxCols, $uiInlineImageMaxRows, $uiInlineImages } from '../app/uiStore.js'
+import { $uiInlineImageGlyphs, $uiInlineImageMaxCols, $uiInlineImageMaxRows, $uiInlineImages } from '../app/uiStore.js'
 import { TERMUX_TUI_MODE } from '../config/env.js'
 import { transcriptBodyWidth, transcriptGutterWidth } from '../lib/inputMetrics.js'
 import { asRpcResult } from '../lib/rpc.js'
@@ -12,7 +12,7 @@ import { detectTerminalGraphics } from '../lib/terminalGraphics.js'
 import type { Theme } from '../theme.js'
 import type { Msg } from '../types.js'
 
-import { HalfBlockImage, KittyImage } from './cellImage.js'
+import { HalfBlockImage, KittyImage, QuadrantImage } from './cellImage.js'
 
 // Only a TUI that owns a real terminal can take the kitty transmit; piped or
 // under the dashboard PTY the gateway answers with half-blocks.
@@ -41,8 +41,8 @@ const placed = new Map<string, string>()
 
 const sizeOf = (res: ImageRenderResult) => `${res.cols}x${res.rows}`
 
-const renderKey = (path: string, revision: string | undefined, cols: number, rows: number) =>
-  `${path}\0${revision ?? ''}\0${cols}x${rows}`
+const renderKey = (path: string, revision: string | undefined, cols: number, rows: number, glyphs: string) =>
+  `${path}\0${revision ?? ''}\0${cols}x${rows}\0${glyphs}`
 
 /** A resolved render that paints correctly right now: for kitty, the terminal must hold its size. */
 const usableRender = (key: string): ImageRenderResult | null => {
@@ -74,9 +74,10 @@ const requestRender = (
   path: string,
   revision: string | undefined,
   cols: number,
-  rows: number
+  rows: number,
+  glyphs: string
 ) => {
-  const key = renderKey(path, revision, cols, rows)
+  const key = renderKey(path, revision, cols, rows, glyphs)
   const cached = renders.get(key)
 
   // In flight, or still paintable. A kitty entry another size displaced has
@@ -89,7 +90,7 @@ const requestRender = (
 
   const entry: RenderEntry = {
     pending: gw
-      .request('image.render', { cols, graphics: IS_TTY, path, rows, terminal: TERMINAL })
+      .request('image.render', { cols, glyphs, graphics: IS_TTY, path, rows, terminal: TERMINAL })
       .then(res => asRpcResult<ImageRenderResult>(res))
       .catch(() => null)
       .then(res => {
@@ -146,15 +147,16 @@ export const InlineImage = memo(function InlineImage({ cols, path, revision }: I
   // exceeds the transcript body, so a wide budget fills the pane instead of overflowing it.
   const maxCols = useStore($uiInlineImageMaxCols)
   const maxRows = useStore($uiInlineImageMaxRows)
+  const glyphs = useStore($uiInlineImageGlyphs)
   const budget = Math.max(1, Math.min(maxCols, cols))
-  const key = renderKey(path, revision, budget, maxRows)
+  const key = renderKey(path, revision, budget, maxRows, glyphs)
   // Seeded from a resolved render so a virtual-scroll remount has its real height on the first frame.
   const [image, setImage] = useState<ImageRenderResult | null>(() => usableRender(key))
 
   useEffect(() => {
     let live = true
 
-    void requestRender(gw, write, path, revision, budget, maxRows).then(res => {
+    void requestRender(gw, write, path, revision, budget, maxRows, glyphs).then(res => {
       if (live && res) {
         setImage(res)
       }
@@ -163,10 +165,16 @@ export const InlineImage = memo(function InlineImage({ cols, path, revision }: I
     return () => {
       live = false
     }
-  }, [budget, gw, maxRows, path, revision, write])
+  }, [budget, glyphs, gw, maxRows, path, revision, write])
 
   if (image?.mode === 'kitty' && image.color && image.placeholder?.length) {
     return <KittyImage color={image.color} placeholder={image.placeholder} />
+  }
+
+  // A quadrant answer is a different cell shape (glyph + two colours), so the mode string alone
+  // does not identify it: `glyphs` rides back from the gateway with the cells.
+  if (image?.mode === 'unicode' && image.glyphs === 'quadrant' && image.cells?.length) {
+    return <QuadrantImage grid={image.cells} />
   }
 
   if (image?.mode === 'unicode' && image.cells?.length) {

@@ -6,6 +6,12 @@ import { memo } from 'react'
 export type HalfBlockCell = number[]
 export type CellGrid = HalfBlockCell[][]
 
+// A quadrant cell is [codepoint, r,g,b, br,bg,bb] — one block element plus the colour of the
+// filled sub-cells (fg) and of the background (bg), -1 where that layer is not painted. Four
+// 2x2 sub-pixels per cell: double the horizontal detail of a half-block at the same budget.
+export type QuadrantCell = number[]
+export type QuadrantGrid = QuadrantCell[][]
+
 const UPPER_HALF = '▀'
 const LOWER_HALF = '▄'
 
@@ -63,6 +69,36 @@ export const HalfBlockImage = memo(function HalfBlockImage({ grid }: { grid: Cel
               </Text>
             )
           })}
+        </Box>
+      ))}
+    </Box>
+  )
+})
+
+/**
+ * Renders a quadrant grid: one block element per cell, its shape the quadrant mask of the
+ * sub-pixels that round to the foreground colour. Same painter rules as half-blocks (fg over
+ * bg, -1 leaves the terminal background alone), but the engine — not this component — decided
+ * the glyph, so nothing here can disagree with what the encoder measured.
+ */
+export const QuadrantImage = memo(function QuadrantImage({ grid }: { grid: QuadrantGrid }) {
+  if (!grid.length) {
+    return null
+  }
+
+  return (
+    <Box flexDirection="column">
+      {grid.map((row, y) => (
+        <Box key={y}>
+          {row.map((cell, x) => (
+            <Text
+              backgroundColor={cell[4] >= 0 ? hex(cell[4], cell[5], cell[6]) : undefined}
+              color={cell[1] >= 0 ? hex(cell[1], cell[2], cell[3]) : undefined}
+              key={x}
+            >
+              {String.fromCodePoint(cell[0])}
+            </Text>
+          ))}
         </Box>
       ))}
     </Box>

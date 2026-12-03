@@ -664,3 +664,34 @@ describe('applyDisplay → inline image budget', () => {
     expect($uiState.get().inlineImageMaxRows).toBe(20)
   })
 })
+describe('applyDisplay → inline image glyphs', () => {
+  beforeEach(() => {
+    resetUiState()
+  })
+
+  it('defaults to quadrant packing', () => {
+    applyDisplay({ config: { display: {} } }, vi.fn())
+
+    expect($uiState.get().inlineImageGlyphs).toBe('quadrant')
+  })
+
+  it('takes display.inline_image_glyphs, with `half` the only other accepted spelling', () => {
+    applyDisplay({ config: { display: { inline_image_glyphs: 'half' } } }, vi.fn())
+    expect($uiState.get().inlineImageGlyphs).toBe('half')
+
+    applyDisplay({ config: { display: { inline_image_glyphs: ' Half ' } } }, vi.fn())
+    expect($uiState.get().inlineImageGlyphs).toBe('half')
+
+    // No sextants: that range has no glyphs in the terminal font, so anything unknown is the
+    // quadrant default rather than a silent downgrade to the coarser half-blocks.
+    applyDisplay({ config: { display: { inline_image_glyphs: 'sextant' } } }, vi.fn())
+    expect($uiState.get().inlineImageGlyphs).toBe('quadrant')
+  })
+
+  it('keeps the last known packing when the config read fails', () => {
+    applyDisplay({ config: { display: { inline_image_glyphs: 'half' } } }, vi.fn())
+    applyDisplay(null, vi.fn())
+
+    expect($uiState.get().inlineImageGlyphs).toBe('half')
+  })
+})

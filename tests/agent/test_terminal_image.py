@@ -258,3 +258,106 @@ def test_decompression_bomb_warning_is_a_refusal(tmp_path, monkeypatch):
     path = _png(tmp_path / "bomb.png", (400, 400))
     monkeypatch.setattr(PIL, "MAX_IMAGE_PIXELS", 100_000)
     assert render_inline_image(path, mode="kitty", max_cols=20, max_rows=8) is None
+
+# ---------------------------------------------------------------------------
+# quadrant packing (display.inline_image_glyphs)
+# ---------------------------------------------------------------------------
+
+
+def _quadrant_source(size=(8, 2)):
+    """Top row pure red, bottom row pure blue: one cell line whose four sub-pixels split 2/2."""
+    im = PIL.new("RGB", size)
+    px = im.load()
+    for x in range(size[0]):
+        for y in range(size[1]):
+            px[x, y] = (255, 0, 0) if y < size[1] // 2 else (0, 0, 255)
+    return im
+
+
+def test_quadrant_glyph_table_is_the_block_elements():
+    import unicodedata
+
+    glyphs = terminal_image._QUADRANT_GLYPHS
+    assert len(glyphs) == 16 and len(set(glyphs)) == 16
+    assert glyphs[0] == " " and glyphs[15] == "█"
+    # The table is indexed by a filled-sub-cell mask, so a transposed entry would paint a wrong
+    # picture rather than raise: pin every quadrant glyph against its own Unicode name.
+    expected = {
+        1: "QUADRANT UPPER LEFT",
+        2: "QUADRANT UPPER RIGHT",
+        3: "UPPER HALF BLOCK",
+        4: "QUADRANT LOWER LEFT",
+        5: "LEFT HALF BLOCK",
+        6: "QUADRANT UPPER RIGHT AND LOWER LEFT",
+        7: "QUADRANT UPPER LEFT AND UPPER RIGHT AND LOWER LEFT",
+        8: "QUADRANT LOWER RIGHT",
+        9: "QUADRANT UPPER LEFT AND LOWER RIGHT",
+        10: "RIGHT HALF BLOCK",
+        11: "QUADRANT UPPER LEFT AND UPPER RIGHT AND LOWER RIGHT",
+        12: "LOWER HALF BLOCK",
+        13: "QUADRANT UPPER LEFT AND LOWER LEFT AND LOWER RIGHT",
+        14: "QUADRANT UPPER RIGHT AND LOWER LEFT AND LOWER RIGHT",
+        15: "FULL BLOCK",
+    }
+    for mask, name in expected.items():
+        assert unicodedata.name(glyphs[mask]) == name, (mask, glyphs[mask])
+
+
+def test_quadrant_cell_keeps_transparency_and_flat_colour():
+    quadrant_cell = terminal_image.quadrant_cell
+    clear, blue = (0, 0, 0, 0), (0, 0, 255, 255)
+
+    assert quadrant_cell((clear, clear, clear, clear)) == (" ", None, None)
+    assert quadrant_cell((blue, blue, blue, blue)) == ("█", (0, 0, 255), None)
+    # One opaque sub-pixel is its own quadrant and paints no background.
+    assert quadrant_cell((clear, clear, blue, clear)) == ("▖", (0, 0, 255), None)
+
+
+def test_quadrant_cell_picks_the_pair_with_the_least_error():
+    quadrant_cell = terminal_image.quadrant_cell
+    red, blue = (255, 0, 0, 255), (0, 0, 255, 255)
+
+    # Upper-left + lower-right red against blue elsewhere: the diagonal glyph, two colours.
+    assert quadrant_cell((red, blue, blue, red)) == ("▚", (255, 0, 0), (0, 0, 255))
+    # Two colours stacked: the upper-half glyph.
+    assert quadrant_cell((red, red, blue, blue)) == ("▀", (255, 0, 0), (0, 0, 255))
+
+
+def test_quadrant_grid_samples_two_by_two_per_cell():
+    # target_cols=4, rows=1 → an 8x2 sub-pixel canvas: each cell covers 2 sub-pixels of the left
+    # (red) half and 2 of the right (blue) half, so every cell is the same upper-half block.
+    cells = terminal_image.downscale_quad_cells(_quadrant_source(), target_cols=4, rows=1)
+
+    assert len(cells) == 1 and len(cells[0]) == 4
+    assert [terminal_image.quadrant_cell(cell) for cell in cells[0]] == [
+        ("▀", (255, 0, 0), (0, 0, 255))
+    ] * 4
+
+
+def test_render_inline_image_quadrants_keep_the_cell_budget(tmp_path):
+    photo = _png(tmp_path / "photo.png", (640, 320))
+
+    image = render_inline_image(photo, mode="unicode", max_cols=40, max_rows=10, glyphs="quadrant")
+
+    assert image is not None and image.glyphs == "quadrant"
+    assert (image.cols, image.rows) == (40, 10)  # same budget as the half-block grid
+    assert len(image.cells) == 10 and len(image.cells[0]) == 40
+    assert all(len(cell) == 3 for row in image.cells for cell in row)
+
+
+def test_render_inline_image_defaults_to_half_blocks(tmp_path):
+    photo = _png(tmp_path / "photo.png", (640, 320))
+
+    image = render_inline_image(photo, mode="unicode", max_cols=40, max_rows=10)
+
+    assert image is not None and image.glyphs == "half"
+    assert all(len(cell) == 2 for row in image.cells for cell in row)  # (top, bottom) pairs
+
+
+def test_encode_quadrants_writes_truecolor_block_rows():
+    out = terminal_image.encode_quadrants(_quadrant_source(), target_cols=4)
+    rows = out.split("\n")
+
+    assert len(rows) == 1
+    assert out.count("\x1b[38;2;255;0;0m") == 4 and out.count("\x1b[48;2;0;0;255m") == 4
+    assert out.count("▀") == 4  # one upper-half block per cell, each in its own colour pair

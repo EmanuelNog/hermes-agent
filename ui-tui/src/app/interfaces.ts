@@ -13,6 +13,7 @@ import type {
 import type { MutableRefObject, ReactNode, RefObject, SetStateAction } from 'react'
 
 import type { PasteEvent } from '../components/textInput.js'
+import type { InlineImageGlyphs } from '../config/limits.js'
 import type { GatewayClient } from '../gatewayClient.js'
 import type { QueueItem } from '../hooks/useQueue.js'
 import type { ParsedVoiceRecordKey } from '../lib/platform.js'
@@ -370,6 +371,8 @@ export interface UiState {
   // config/limits.ts, clamped to the hard ceilings there).
   inlineImageMaxCols: number
   inlineImageMaxRows: number
+  // `display.inline_image_glyphs`: how sub-pixels pack into a cell (quadrant | half).
+  inlineImageGlyphs: InlineImageGlyphs
   mouseTracking: MouseTrackingMode
   notice: Notice | null
   pasteCollapseLines: number

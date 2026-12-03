@@ -22294,6 +22294,15 @@
             ],
             "title": "Terminal",
             "type": "string"
+          },
+          "glyphs": {
+            "default": "half",
+            "enum": [
+              "half",
+              "quadrant"
+            ],
+            "title": "Glyphs",
+            "type": "string"
           }
         },
         "required": [
@@ -22306,7 +22315,7 @@
       },
       "ImageRenderResult": {
         "additionalProperties": false,
-        "description": "``mode`` follows ``display.inline_images``. ``kitty``: write ``transmit`` once, then paint\n``placeholder`` rows in ``color``. ``unicode``: paint ``cells`` (``[tr,tg,tb,ta, br,bg,bb,ba]``)\nas half-blocks. ``off``: inline images are disabled or the file is not a readable image.",
+        "description": "``mode`` follows ``display.inline_images``. ``kitty``: write ``transmit`` once, then paint\n``placeholder`` rows in ``color``. ``unicode``: paint ``cells`` as half-blocks\n(``[tr,tg,tb,ta, br,bg,bb,ba]``), or \u2014 when ``glyphs`` is ``quadrant`` \u2014 as quadrant blocks\n(``[codepoint, r,g,b, br,bg,bb]``, ``-1`` where a layer is not painted). ``off``: inline images\nare disabled or the file is not a readable image.",
         "properties": {
           "mode": {
             "enum": [
@@ -22316,6 +22325,22 @@
             ],
             "title": "Mode",
             "type": "string"
+          },
+          "glyphs": {
+            "anyOf": [
+              {
+                "enum": [
+                  "half",
+                  "quadrant"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Glyphs"
           },
           "cols": {
             "anyOf": [

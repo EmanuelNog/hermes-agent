@@ -3,6 +3,7 @@ import type { ConfigFullResponse, ConfigMtimeResponse, ReloadMcpResponse } from 
 import { useEffect, useRef } from 'react'
 
 import {
+  INLINE_IMAGE_DEFAULT_GLYPHS,
   INLINE_IMAGE_HARD_MAX_COLS,
   INLINE_IMAGE_HARD_MAX_ROWS,
   INLINE_IMAGE_MAX_COLS,
@@ -104,6 +105,15 @@ export const inlineImageBudget = (raw: unknown, fallback: number, ceiling: numbe
 
   return Number.isFinite(n) && n >= 1 ? Math.min(n, ceiling) : fallback
 }
+
+/** `display.inline_image_glyphs`: `half` is the only other accepted spelling — anything else
+ *  (missing, junk) means the quadrant default. */
+export const inlineImageGlyphs = (raw: unknown): 'half' | 'quadrant' =>
+  String(raw ?? '')
+    .trim()
+    .toLowerCase() === 'half'
+    ? 'half'
+    : INLINE_IMAGE_DEFAULT_GLYPHS
 
 // `display.mouse_tracking` accepts boolean (`true` ⇒ all modes, `false` ⇒ off)
 // for back-compat, plus the string presets `off|wheel|buttons|all` (aliases:
@@ -398,7 +408,8 @@ export const applyDisplay = (
             d.inline_image_max_rows,
             INLINE_IMAGE_MAX_ROWS,
             INLINE_IMAGE_HARD_MAX_ROWS
-          )
+          ),
+          inlineImageGlyphs: inlineImageGlyphs(d.inline_image_glyphs)
         }
       : {}),
     mouseTracking: normalizeMouseTracking(d),

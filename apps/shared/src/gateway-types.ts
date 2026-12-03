@@ -160,6 +160,8 @@ export interface ConfigDisplayConfig {
   /** Cell budget one inline transcript image may occupy (defaults 160 x 48). */
   inline_image_max_cols?: number
   inline_image_max_rows?: number
+  /** Sub-pixel packing for the unicode renderer: quadrant (2x2, default) | half (1x2). */
+  inline_image_glyphs?: string
   /** UI language id (`en`, `pl`, `pt-br`); the TUI fetches its pack via `i18n.catalog`. */
   language?: string
   mouse_tracking?: boolean | null | number | string

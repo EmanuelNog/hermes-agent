@@ -153,6 +153,34 @@ describe('inline transcript images', () => {
     expect(params.cols).toBeLessThanOrEqual(20)
   })
 
+  it('asks for quadrant cells and paints the glyphs the gateway chose', async () => {
+    // `display.inline_image_glyphs` (default quadrant): the engine decides the block element, so
+    // the client only paints the codepoint + colours it was handed.
+    patchUiState({ inlineImageMaxCols: 40, inlineImageMaxRows: 4 })
+
+    const { output, request } = mount(
+      [{ images: ['/home/agentuser/Pictures/quadrant.png'], kind: 'image', role: 'system', text: '' }],
+      {
+        cells: [
+          [
+            [0x2598, 255, 0, 0, 0, 0, 255], // upper-left red over a blue background
+            [0x259f, 255, 0, 0, -1, -1, -1] // lower-right trio red, no background painted
+          ]
+        ],
+        cols: 2,
+        glyphs: 'quadrant',
+        mode: 'unicode',
+        rows: 1
+      }
+    )
+
+    await settle()
+
+    expect(request).toHaveBeenCalledWith('image.render', expect.objectContaining({ glyphs: 'quadrant' }))
+    expect(output()).toContain('\u2598')
+    expect(output()).toContain('\u259f')
+  })
+
   it("draws half-blocks under a user turn's attachment", async () => {
     const red = [255, 0, 0, 255, 0, 0, 255, 255]
 
