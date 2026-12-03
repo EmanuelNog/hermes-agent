@@ -276,18 +276,36 @@ def _create_cloud_session_or_fallback(cache_key: str, provider) -> dict[str, Any
     return session_info
 
 
+def _prefer_cloud_over_cdp() -> bool:
+    """``browser.prefer_cloud`` — cloud provider before the CDP pin (default False = pin first).
+
+    The pin is a static endpoint (a live ``/browser connect``, ``BROWSER_CDP_URL``, or a launched
+    local Chrome): taking it first means a licensed cloud backend never gets consulted, which is the
+    trap measured 2026-12-02 on pc1 — a Nous-licensed Browser Use gateway sat unused while every call
+    drove the operator's own browser. With this on, the cloud provider wins and the pin becomes the
+    fallback when the provider is unavailable.
+    """
+    from tools.browser_session_cloud import browser_cfg
+    return browser_cfg("prefer_cloud", False,
+                       lambda v: str(v).strip().lower() in ("1", "true", "yes", "on"))
+
+
 def _create_session_for_key(cache_key: str, force_local: bool) -> dict[str, Any]:
     """Fresh session (runs OUTSIDE the lock: cloud mode makes a network call, a launch takes seconds)."""
     from tools.browser_session_cdp import get_cdp_override
     from tools.browser_session_cloud import get_cloud_provider
     override = get_cdp_override()
-    if override and not force_local:
+    # ``prefer_cloud`` puts the provider ahead of the pin; the pin stays as the fallback below.
+    if override and not force_local and not _prefer_cloud_over_cdp():
         logger.info("Created CDP browser session for %s", cache_key)
         return _session_record("cdp", override, {"cdp_override": True})
     if force_local:
         return _create_local_session(cache_key, allow_real_profile=False)
     provider = get_cloud_provider()
     if provider is None:
+        if override and not force_local:
+            logger.info("No cloud provider; using the CDP pin for %s", cache_key)
+            return _session_record("cdp", override, {"cdp_override": True})
         return _create_local_session(cache_key)
     return _create_cloud_session_or_fallback(cache_key, provider)
 
