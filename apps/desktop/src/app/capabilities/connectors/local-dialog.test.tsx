@@ -26,7 +26,7 @@ const card = (over: Partial<ConnectorCardModel> = {}): ConnectorCardModel => ({
   slug: 'swap',
   state: 'connected',
   stateWord: 'serverOn',
-  ways: { hosted: null, local: { installed: true, serverEnabled: true, serverName: 'swap', state: 'connected' } },
+  ways: { hosted: null, local: { serverEnabled: true, serverName: 'swap', state: 'connected' } },
   ...over
 })
 
@@ -55,9 +55,6 @@ const renderDialog = (target: ConnectorCardModel, ctl: McpServersController) =>
         card={target}
         controller={ctl}
         onClose={vi.fn()}
-        onConnect={vi.fn()}
-        onInstall={vi.fn()}
-        onReconnect={vi.fn()}
         onRemoveServer={vi.fn()}
         profile="default"
       />
