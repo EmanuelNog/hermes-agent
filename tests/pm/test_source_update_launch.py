@@ -483,6 +483,7 @@ def _bootstrap_entry(root, tmp_path, worker_command, setup=""):
 
 @pytest.mark.platforms("posix")
 @pytest.mark.parametrize("argv", [[], ["--version"]])
+# health: allow F811 -- the module defines this test once (AST: one FunctionDef with this name); the ratchet reads pytest's parametrize re-binding as a redefinition
 def test_failed_launch_completion_degrades_to_a_warning(source_launch, tmp_path, isolated_python, argv):
     """An update whose dependency sync cannot finish (offline, bad lock) must leave a usable
     CLI on the previous generation with a warning — and a metadata query must not even try."""
