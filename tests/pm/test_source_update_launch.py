@@ -487,7 +487,6 @@ def test_failed_launch_completion_degrades_to_a_warning(source_launch, tmp_path,
     """An update whose dependency sync cannot finish (offline, bad lock) must leave a usable
     CLI on the previous generation with a warning — and a metadata query must not even try."""
     root, _store_python, worker_command = source_launch
-    python = worker_command[0]
     entry = _bootstrap_entry(root, tmp_path, worker_command)
     pm.sync_venv(["all"], explicit=True, project_root=root)
     previous = _fact(root)
