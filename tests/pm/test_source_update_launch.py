@@ -24,6 +24,7 @@ from pm.environments import install_state_dir, runtime_facts_path, selected_venv
 from pm import paths
 from pm.lock import Facts
 from pm.package import InstallError
+from pm.environments import OWN_PACKAGES_MARKER
 from tests.harness_env import launch_env
 from tests.pm._fixtures import isolated_python
 
@@ -482,7 +483,7 @@ def _bootstrap_entry(root, tmp_path, worker_command, setup=""):
 
 @pytest.mark.platforms("posix")
 @pytest.mark.parametrize("argv", [[], ["--version"]])
-def test_failed_launch_completion_degrades_to_a_warning(source_launch, tmp_path, argv):
+def test_failed_launch_completion_degrades_to_a_warning(source_launch, tmp_path, isolated_python, argv):
     """An update whose dependency sync cannot finish (offline, bad lock) must leave a usable
     CLI on the previous generation with a warning — and a metadata query must not even try."""
     root, _store_python, worker_command = source_launch
@@ -502,7 +503,7 @@ def test_failed_launch_completion_degrades_to_a_warning(source_launch, tmp_path,
     )
 
     assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout) == {"executable": python, "args": argv}
+    assert json.loads(result.stdout) == {"executable": str(isolated_python), "args": argv}
     assert _fact(root) == previous
     if argv:
         assert "source-update completion failed" not in result.stderr
@@ -584,6 +585,10 @@ def test_failed_tail_attempt_is_counted_and_success_clears_it(source_launch, tmp
     """A failing completion tail records the attempt; the successful retry clears the record."""
     root, store_python, _ = source_launch
     from hermes_cli.venv_sync import _completion_attempts_path, arm_completion, completion_pending_path
+
+    # The tail is a child of this process: it must model a CLI a user launches, so it must not
+    # inherit the suite's own-packages mark (tests/harness_env.py).
+    monkeypatch.delenv(OWN_PACKAGES_MARKER, raising=False)
 
     pm.sync_venv(["all"], explicit=True, project_root=root)
     arm_completion(root)
@@ -687,7 +692,7 @@ def test_unbootable_supervised_launch_parks_once_retries_are_spent(
         venv_sync.record_failed_sync(root)
     result = subprocess.run(
         [worker_command[0], str(entry), "gateway", "run"], cwd=root, capture_output=True, text=True,
-        env={**os.environ, "HERMES_SUPERVISED_CHILD": supervised}, timeout=60, check=False,
+        env=launch_env(HERMES_SUPERVISED_CHILD=supervised), timeout=60, check=False,
     )
     assert result.returncode == code, result.stderr
     assert "no dependency environment is committed" in result.stderr

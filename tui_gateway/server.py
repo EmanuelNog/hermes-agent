@@ -58,6 +58,17 @@ from tui_gateway.transport import (FanoutTransport, StdioTransport, Transport, b
                                    current_transport, reset_transport)
 from hermes_cli._startup_fast import project_root_str
 
+
+def _tools_mod(name: str):
+    """Import a subsystem module by name on demand, for split-module bodies that reach into it.
+
+    Upstream's portable-plugin row builder (methods_tools_plugin_servers) references `_tools_mod`
+    bare and resolves it here after method_ctx.bind_module rebinds the body onto this namespace;
+    the name itself was never defined, so those rows raised NameError on the first call. Importing
+    lazily keeps the plugin manifest and MCP store out of server boot.
+    """
+    return importlib.import_module(name)
+
 logger = logging.getLogger(__name__)
 
 _hermes_home = _HERMES_HOME_AT_IMPORT = get_hermes_home()

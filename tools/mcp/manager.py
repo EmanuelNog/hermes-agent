@@ -771,14 +771,14 @@ def restart_mcp_servers(names: set[str]) -> list[str]:
     A connection this profile only borrows is detached so this profile connects its own, exactly
     as :func:`restart_mcp_servers_with_new_inputs` does."""
     with _RESTART_LOCK:
-        scope = _core._mcp_registry_scope()
+        scope = _models._mcp_registry_scope()
         owned, borrowed = [], []
         with _owner_secret_scope():
             servers = _config._load_mcp_config()
             for name in sorted(names):
                 if not servers.get(name):
                     continue
-                with _core._lock:
+                with _store.lock:
                     key = _resolve_server_key(name, scope, current=False)
                 (owned if key == _server_key(name, scope, current=False) else borrowed).append((name, key))
         if not owned and not borrowed:

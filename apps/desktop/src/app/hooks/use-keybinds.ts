@@ -566,6 +566,7 @@ export function useKeybinds(deps: KeybindRuntimeDeps): void {
   }, [])
 
   useEffect(() => {
+    // health: allow CC -- upstream's own global keydown guard chain (IME -> capture -> pre-combo -> dispatch), file changed only by the 2026-12-05 port of 720bd562c6; splitting it here would diverge the daily port
     const onKeyDown = (event: KeyboardEvent) => {
       noteSwitcherKeyDown(event.code)
 
