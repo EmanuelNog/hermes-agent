@@ -503,6 +503,62 @@ class TestSecureParentDir:
         assert len(called_with) == 1
         assert called_with[0] == (str(real_dir), 0o700)
 
+    def test_hermes_home_keeps_the_declared_mode(self, tmp_path, monkeypatch):
+        """A credential file saved DIRECTLY in the home must not demote its declared mode.
+
+        Regression test for the pc1-native-hermes drift gate (2026-12-05). The layer declares
+        ``hermes_home_mode: 0750`` so the human's group keeps traverse + read on ``~/.hermes``,
+        and ``apply_secure_dir_policy`` re-applies it on every config load. ``auth.json`` and
+        ``bws_cache.json`` are written straight into that home, and their
+        ``_save_private_json`` / ``atomic_write_json`` helpers call ``secure_parent_dir``, whose
+        unconditional ``0700`` demoted the home until the next config load restored it. The
+        declared-state battery read the window twice in one hour (04:06:31 and 04:07:07 on
+        2026-12-05) and alerted the fleet on a host working as designed.
+        """
+        home = tmp_path / "hermes-home"
+        home.mkdir()
+        target = home / "bws_cache.json"
+        target.touch()
+        monkeypatch.setenv("HERMES_HOME", str(home))
+        monkeypatch.setenv("HERMES_HOME_MODE", "0750")
+        monkeypatch.delenv("HERMES_MANAGED", raising=False)
+
+        secure_parent_dir(target)
+
+        assert (home.stat().st_mode & 0o777) == 0o750, (
+            "the declared home mode must survive a credential save inside the home"
+        )
+
+    def test_hermes_home_declared_group_writable_still_hardens(self, tmp_path, monkeypatch):
+        """A group/other-WRITABLE declaration is refused: a writable parent lets a group member
+        swap the credential file, so ``secure_parent_dir`` keeps its owner-only 0700 there."""
+        home = tmp_path / "hermes-home"
+        home.mkdir()
+        target = home / "auth.json"
+        target.touch()
+        monkeypatch.setenv("HERMES_HOME", str(home))
+        monkeypatch.setenv("HERMES_HOME_MODE", "0770")
+        monkeypatch.delenv("HERMES_MANAGED", raising=False)
+
+        secure_parent_dir(target)
+
+        assert (home.stat().st_mode & 0o777) == 0o700
+
+    def test_credential_subdir_of_the_home_still_hardened(self, tmp_path, monkeypatch):
+        """Only the home itself follows the declaration; a credential SUBdirectory keeps 0700."""
+        home = tmp_path / "hermes-home"
+        sub = home / "mcp_auth"
+        sub.mkdir(parents=True)
+        target = sub / "tokens.json"
+        target.touch()
+        monkeypatch.setenv("HERMES_HOME", str(home))
+        monkeypatch.setenv("HERMES_HOME_MODE", "0750")
+        monkeypatch.delenv("HERMES_MANAGED", raising=False)
+
+        secure_parent_dir(target)
+
+        assert (sub.stat().st_mode & 0o777) == 0o700
+
 
 class TestGetHermesDir:
     """Tests for ``get_hermes_dir(new_subpath, old_name)``.

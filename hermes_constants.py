@@ -766,8 +766,32 @@ def profile_cli_selector() -> str:
     return "-p default " if sticky and sticky != "default" else ""
 
 
+def _declared_home_mode() -> int | None:
+    """The operator's declared ``HERMES_HOME_MODE`` (e.g. ``0750``), or ``None`` when unset/unparsable."""
+    raw = os.environ.get("HERMES_HOME_MODE", "").strip()
+    if not raw:
+        return None
+    try:
+        return int(raw, 8)
+    except ValueError:
+        return None
+
+
+def _is_hermes_home(path: Path) -> bool:
+    """True when *path* IS the Hermes home — not merely a directory inside it."""
+    try:
+        return hermes_home_key(path) == hermes_home_key(get_hermes_home())
+    except Exception:
+        return False
+
+
 def secure_parent_dir(path: Path) -> None:
-    """Chmod ``0o700`` on *path*'s parent, refusing ``/`` and top-level dirs (misresolved HERMES_HOME)."""
+    """Chmod ``0o700`` on *path*'s parent, refusing ``/`` and top-level dirs (misresolved HERMES_HOME).
+
+    A parent that IS the Hermes home is the one exception: its mode is the operator's declared
+    ``HERMES_HOME_MODE`` (applied by :func:`apply_secure_dir_policy`), and demoting it to 0700 here
+    fights that policy — see the note at the chmod below.
+    """
     parent = path.parent.resolve()
     if parent == Path("/") or len(parent.parts) < 3:
         return
@@ -782,6 +806,17 @@ def secure_parent_dir(path: Path) -> None:
             "hermes-agent install directory (%s). Credential files are "
             "normally stored under the hermes home directory instead.", parent, _INSTALL_ROOT,
         )
+        return
+    # Credential files written DIRECTLY into the Hermes home (auth.json, bws_cache.json) must not
+    # demote the home's DECLARED mode: apply_secure_dir_policy re-applies HERMES_HOME_MODE (e.g.
+    # 0750, so a shared group keeps traverse+read) on every config load, and an unconditional 0700
+    # here strips that access until the next load — measured 2026-12-05 on pc1, where the
+    # declared-state battery read the window twice in one hour and alerted on a host working as
+    # designed. Defer to the one policy, but never to a group/other-WRITABLE declaration: a
+    # writable parent lets another account in the group replace the credential file.
+    declared = _declared_home_mode()
+    if declared is not None and declared & 0o022 == 0 and _is_hermes_home(parent):
+        apply_secure_dir_policy(parent, home=parent)
         return
     with contextlib.suppress(OSError):
         os.chmod(parent, 0o700)
