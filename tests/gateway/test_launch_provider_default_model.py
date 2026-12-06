@@ -9,8 +9,12 @@ turn to the profile's default provider.
 """
 from __future__ import annotations
 
+import json
+
 import pytest
 from persistence.core.errors import AuthorityRefusal
+
+pytestmark = pytest.mark.usefixtures("authority_cwd_in_tmp")  # symbolic profile_id: a relative home
 
 LOCAL = {"api": "http://127.0.0.1:2/v1", "default_model": "model-named"}
 LOCAL_OTHER = {"api": "http://127.0.0.1:3/v1", "default_model": "model-other"}
@@ -30,7 +34,6 @@ def test_provider_pick_without_model_binds_the_entry_default():
 
 
 def test_provider_pick_targets_its_own_endpoint_through_build_policy():
-    import json
     from gateway.session_local_route import resolve_launch_route
     from gateway.session_route_identity import resolved_route
     from gateway.session_policy import build_policy
@@ -77,3 +80,47 @@ def test_explicit_endpoint_and_model_launches_pass_through():
     from gateway.session_local_route import resolve_launch_route
     explicit = {"provider": "named-host", "base_url": "http://127.0.0.1:9/v1", "source": "cli"}
     assert resolve_launch_route(dict(explicit), _config()) == explicit
+
+
+async def _create_with_pick(monkeypatch, **pick):
+    """The real ``session.create`` (``stage_local_session``) over a real config; returns its response."""
+    from gateway import run
+    from hermes_constants import get_hermes_home
+    from tests.gateway.test_session_follow_profile_config import _owner
+    home = get_hermes_home()
+    home.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(run, "_hermes_home", home)
+    (home / "config.yaml").write_text(json.dumps({
+        "model": {"provider": "custom", "base_url": "http://127.0.0.1:4/v1", "default": "model-main"},
+        "providers": {"named-host": dict(LOCAL)},
+    }))
+    store, runner, authority, owner = _owner(home)
+    runner._peek_session_state = lambda key: None
+    try:
+        response = await owner.dispatch({"id": "c", "method": "session.create", "params": dict(
+            request_id="c", source="cli", cwd=str(home), toolsets=[], **pick)})
+        live = authority.sessions[response["result"]["session_id"]] if "result" in response else None
+        return response, live, runner
+    finally:
+        await owner.close()
+        store.close_all_db_handles()
+
+
+@pytest.mark.asyncio
+async def test_session_create_with_a_bare_provider_pick_runs_that_entrys_default(monkeypatch):
+    """``--provider <entry>`` and no ``-m``: the create's frozen route is the entry's, not the profile's."""
+    from tests.gateway.test_session_follow_profile_config import _route
+    response, live, runner = await _create_with_pick(monkeypatch, provider="named-host")
+    assert "result" in response, response
+    assert _route(runner, live)[:2] == ("model-named", "http://127.0.0.1:2/v1")
+
+
+@pytest.mark.asyncio
+async def test_session_create_refuses_a_provider_pick_nothing_serves_a_default_for(monkeypatch):
+    """Silently freezing the profile default against the pick is the bug; the create must refuse instead."""
+    response, _live, _runner = await _create_with_pick(monkeypatch, provider="no-such-provider")
+    assert "result" not in response, response
+    error = response["error"]
+    assert error["message"] == "invalid_params", error
+    assert error["data"]["field"] == "provider"
+    assert "default model" in error["data"]["detail"]
