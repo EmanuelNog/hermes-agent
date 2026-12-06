@@ -947,6 +947,7 @@ export function LocalFilePreview({ autoReloadKey = 0, onClose, onSelectRendered,
   useEffect(() => {
     let active = true
 
+    // health: allow CC -- upstream's preview loader (ported verbatim, over the target on upstream main too): image/pdf/text/loading/error phases in one effect, each phase's own guard
     async function load() {
       if (blockedByTarget) {
         setState({ loading: false })
