@@ -90,13 +90,6 @@ COMPACTION_HEARTBEAT_STATUS = CompactionProgressText(
 
 COMPACTION_DONE_STATUS = "✓ Context compaction complete — continuing turn..."
 
-# Prefetch (background) compaction lifecycle — same registers as the blocking
-# statuses above. Start/complete are ROUTINE progress (suppressed on chat
-# surfaces by gateway _TELEGRAM_NOISY_STATUS_RE; deliverable with the opt-in
-# compression.progress_notices), the FAILURE line is a failure-class notice and
-# must stay visible. Keep {placeholders} numeric-only: the gateway derives
-# suppression regexes from these templates via _status_template_to_regex.
-
 
 def _strip_marker_for_comparison(msgs: Any) -> Any:
     """Copy ``msgs`` with the ``_db_persisted`` marker removed for no-op comparison.

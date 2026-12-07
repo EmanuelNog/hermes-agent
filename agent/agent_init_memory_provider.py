@@ -133,12 +133,21 @@ def _memory_provider_init_kwargs(agent, platform) -> dict[str, Any]:
         kwargs["warning_callback"] = agent._emit_warning
         kwargs["status_callback"] = agent._emit_status
     elif kwargs["platform"] == "tui":
+        # Upstream's notice_callback arrives on that spine as a transient notification.show toast,
+        # not a durable row.
         # Same one-argument sink the CLI hands providers, carried on the ``recall`` kind: the TUI
         # renders that as a durable transcript line, while a provider's line on the generic
         # lifecycle rail is filed as ambient activity (hidden by default) and never reaches the
         # user. No warning_callback here — the TUI has its own notice spine.
         kwargs["status_callback"] = lambda message: agent._emit_status_kind(
             "recall", message, origin="memory_provider")
+    # Every platform (AIAgent builds): a provider that pauses or degrades (out of credits, rejected
+    # credential) can reach the user through the same ``AgentNotice`` channel the drivers use.
+    # ``_emit_notice`` resolves ``agent.notice_callback`` per call, so the gateway's per-turn wiring is
+    # picked up; with no sink attached it no-ops — emissions are NOT buffered, so a notice fired during
+    # ``initialize()`` on a gateway surface (the sink is wired per turn, after the build) is dropped,
+    # while mid-session degradations after the wiring are delivered.
+    kwargs["notice_callback"] = agent._emit_notice
     kwargs.update(_stored_transcript_kwargs(agent))
     # Session title (e.g. honcho derives chat-scoped session keys from it).
     if agent._session_db:
