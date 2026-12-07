@@ -147,3 +147,72 @@ describe('openForkWindow', () => {
     })
   })
 })
+
+describe('openForkWindow — pane of another account (sudo -u)', () => {
+  const PANE_ENV = { PATH: '/usr/bin', SUDO_USER: 'nog', TERM: 'tmux-256color' } as NodeJS.ProcessEnv
+
+  it('asks the installed helper, naming the pane tty and the desktop user sudo recorded', async () => {
+    const runSudo = vi.fn(async (_argv: string[]): Promise<{ code: null | number; stderr: string }> => ({
+      code: 0,
+      stderr: ''
+    }))
+
+    await expect(
+      openForkWindow(
+        { cwd: '/repo/app', sessionId: 'child', title: 'Parent #2' },
+        { env: PANE_ENV, helperExists: true, runSudo, tty: '/dev/pts/12' }
+      )
+    ).resolves.toEqual({ ok: true })
+    expect(runSudo).toHaveBeenCalledWith([
+      '-n',
+      '-u',
+      'nog',
+      '/usr/local/sbin/hermes-tmux-fork',
+      'child',
+      '/repo/app',
+      '/dev/pts/12',
+      'Parent #2'
+    ])
+  })
+
+  it('stays no-tmux when the helper is not installed', async () => {
+    const runSudo = vi.fn()
+
+    await expect(
+      openForkWindow({ sessionId: 's' }, { env: PANE_ENV, helperExists: false, runSudo, tty: '/dev/pts/12' })
+    ).resolves.toEqual({ ok: false, reason: 'no-tmux' })
+    expect(runSudo).not.toHaveBeenCalled()
+  })
+
+  it('stays no-tmux when the client has no tty to identify its pane by', async () => {
+    const runSudo = vi.fn()
+
+    await expect(
+      openForkWindow({ sessionId: 's' }, { env: PANE_ENV, helperExists: true, runSudo, tty: null })
+    ).resolves.toEqual({ ok: false, reason: 'no-tmux' })
+    expect(runSudo).not.toHaveBeenCalled()
+  })
+
+  it('never calls sudo from a plain terminal', async () => {
+    const runSudo = vi.fn()
+
+    await expect(
+      openForkWindow(
+        { sessionId: 's' },
+        { env: { PATH: '/usr/bin', TERM: 'xterm-256color' }, helperExists: true, runSudo, tty: '/dev/pts/3' }
+      )
+    ).resolves.toEqual({ ok: false, reason: 'no-tmux' })
+    expect(runSudo).not.toHaveBeenCalled()
+  })
+
+  it('surfaces sudo/helper stderr (no NOPASSWD rule, tty not a pane of that server)', async () => {
+    const runSudo = vi.fn(async (_argv: string[]): Promise<{ code: null | number; stderr: string }> => ({
+      code: 1,
+      stderr: 'sudo: a password is required'
+    }))
+
+    await expect(
+      openForkWindow({ sessionId: 's' }, { env: PANE_ENV, helperExists: true, runSudo, tty: '/dev/pts/12' })
+    ).resolves.toEqual({ ok: false, reason: 'failed', error: 'sudo: a password is required' })
+  })
+})
