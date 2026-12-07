@@ -17,6 +17,7 @@ import {
 const baseKey = {
   ctrl: false,
   downArrow: false,
+  meta: false,
   pageDown: false,
   pageUp: false,
   shift: false,
