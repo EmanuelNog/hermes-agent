@@ -932,6 +932,8 @@
   "slashCmd.core.queue.usageRemove",
   "slashCmd.core.quit.dashboardDisabled",
   "slashCmd.core.redraw.done",
+  "slashCmd.core.relaunch.dashboardDisabled",
+  "slashCmd.core.relaunch.relaunching",
   "slashCmd.core.retry.nothing",
   "slashCmd.core.rewind.cancelled",
   "slashCmd.core.rewind.done",

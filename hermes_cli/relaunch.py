@@ -112,21 +112,23 @@ def build_relaunch_argv(
     return argv
 
 
-def relaunch(
-    extra_args: Sequence[str], *, preserve_inherited: bool = True, original_argv: Optional[Sequence[str]] = None
-) -> None:
-    """Replace the current process with a fresh hermes invocation.
+def relaunch_argv(argv: Sequence[str]) -> None:
+    """Replace the current process with *argv*, a full command line.
 
-    POSIX: ``os.execvp`` in place (same PID, no double-fork). Windows has no real exec — its
-    ``execvp`` emulation only works for a real Win32 executable, so spawn + exit instead.
+    ``relaunch`` builds that line from extra flags; this twin takes one already built (the TUI's
+    ``/relaunch`` execs ``program_resume.resume_argv``, which names the launcher, the profile and
+    the bypass flags). Same housekeeping: POSIX ``os.execvp`` in place (same PID, no double-fork);
+    Windows has no real exec — its ``execvp`` emulation only works for a real Win32 executable, so
+    spawn + exit instead.
     """
     from hermes_cli.terminal_notify import restore_osc7577_token
 
-    new_argv = build_relaunch_argv(extra_args, preserve_inherited=preserve_inherited, original_argv=original_argv)
+    new_argv = list(argv)
     restore_osc7577_token()
     if sys.platform == "win32":
         import subprocess
         try:
+            # health: allow HX006 -- interactive child: waits for the user's whole TUI session; a bound would kill it
             result = subprocess.run(new_argv, check=False)
             sys.exit(result.returncode)
         except KeyboardInterrupt:
@@ -148,3 +150,11 @@ def relaunch(
         mark_in_place_relaunch()
         write_cpu_profile()  # exec skips atexit
         os.execvp(new_argv[0], new_argv)
+
+
+def relaunch(
+    extra_args: Sequence[str], *, preserve_inherited: bool = True, original_argv: Optional[Sequence[str]] = None
+) -> None:
+    """Replace the current process with a fresh hermes invocation."""
+    relaunch_argv(build_relaunch_argv(
+        extra_args, preserve_inherited=preserve_inherited, original_argv=original_argv))

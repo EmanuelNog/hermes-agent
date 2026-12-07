@@ -185,6 +185,35 @@ describe('createSlashHandler', () => {
     vi.useRealTimers()
   })
 
+  it('handles /relaunch locally and exits with code 43 via dieWithCode', () => {
+    vi.useFakeTimers()
+    const ctx = buildCtx()
+
+    expect(createSlashHandler(ctx)('/relaunch')).toBe(true)
+    expect(gatewayWork(ctx)).toEqual([])
+    expect(ctx.transcript.sys).toHaveBeenCalledWith(t('slashCmd.core.relaunch.relaunching'))
+
+    vi.advanceTimersByTime(150)
+    expect(ctx.session.dieWithCode).toHaveBeenCalledWith(43)
+
+    vi.useRealTimers()
+  })
+
+  it('refuses /relaunch in hosted dashboard chat instead of killing the PTY', () => {
+    vi.useFakeTimers()
+    envState.dashboardTuiMode = true
+    const ctx = buildCtx()
+
+    expect(createSlashHandler(ctx)('/relaunch')).toBe(true)
+    expect(gatewayWork(ctx)).toEqual([])
+    expect(ctx.transcript.sys).toHaveBeenCalledWith(t('slashCmd.core.relaunch.dashboardDisabled'))
+
+    vi.advanceTimersByTime(150)
+    expect(ctx.session.dieWithCode).not.toHaveBeenCalled()
+
+    vi.useRealTimers()
+  })
+
   it('routes /status to live session.status instead of slash worker', async () => {
     patchUiState({ sid: 'sid-abc' })
     const rpc = vi.fn(() => Promise.resolve({ output: 'Hermes TUI Status' }))

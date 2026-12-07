@@ -165,6 +165,23 @@ export const coreCommands: SlashCommand[] = [
   },
 
   {
+    help: 'restart the TUI in place, resuming this session (loads a rebuilt bundle)',
+    name: 'relaunch',
+    run: (_arg, ctx) => {
+      if (DASHBOARD_TUI_MODE) {
+        ctx.transcript.sys(t('slashCmd.core.relaunch.dashboardDisabled'))
+
+        return
+      }
+
+      ctx.transcript.sys(t('slashCmd.core.relaunch.relaunching'))
+      // Exit code 43 signals the Python wrapper to exec a fresh
+      // `hermes --tui --resume <session>` in this same process (os.execvp).
+      setTimeout(() => ctx.session.dieWithCode(43), 100)
+    }
+  },
+
+  {
     aliases: ['scroll'],
     help: 'set mouse tracking preset [on|off|toggle|wheel|buttons|all]',
     name: 'mouse',

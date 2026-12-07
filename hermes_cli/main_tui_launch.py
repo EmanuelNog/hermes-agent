@@ -51,6 +51,29 @@ def _print_tui_exit_summary(session_id: Optional[str], active_session_file: Opti
     print_exit_summary(target, command="hermes --tui")
 
 
+def tui_relaunch_argv(attached_session: Optional[str]) -> Optional[list[str]]:
+    """The command that replaces this TUI process with a fresh client on the same session
+    (``/relaunch``, exit code 43), so a rebuilt ui-tui bundle is what runs next.
+
+    ``program_resume.resume_argv`` is the authority: it names the launcher, the profile and the
+    bypass flags. It declines a home it cannot name for a FRESH environment; an in-place exec keeps
+    the environment, so that case still relaunches with a bare ``--tui --resume``. A named gateway
+    (the dashboard's ``/chat``) is the one case with no relaunch: a fresh launch would open this
+    machine's store instead of the gateway's.
+    """
+    from hermes_cli.program_resume import bypass_flags, resume_argv
+
+    argv = resume_argv(attached_session, "tui")
+    if argv is not None:
+        return list(argv)
+    if os.environ.get("HERMES_TUI_GATEWAY_URL", "").strip():
+        return None
+    from hermes_cli.relaunch import build_relaunch_argv
+
+    extra = [*bypass_flags(), "--tui", *(["--resume", attached_session] if attached_session else [])]
+    return build_relaunch_argv(extra, preserve_inherited=False)
+
+
 def _tui_force_build() -> bool:
     return (os.environ.get("HERMES_TUI_FORCE_BUILD") or "").strip().lower() in {"1", "true", "yes", "on"}
 
@@ -549,6 +572,18 @@ def _launch_tui(
         from hermes_cli.relaunch import relaunch
         print("\n☤ Launching update...\n")
         relaunch(["update"], preserve_inherited=False)
+
+    # Exit code 43 = TUI requested an in-place relaunch (/relaunch): a fresh client on the same
+    # session, which is what loads a rebuilt ui-tui bundle.
+    if code == 43:
+        from hermes_cli.relaunch import relaunch_argv
+
+        relaunch_target = tui_relaunch_argv(attached_session)
+        if relaunch_target is None:
+            print("\n☤ Relaunch needs a fresh `hermes` here (named gateway); exiting.\n")
+        else:
+            print("\n☤ Relaunching TUI...\n")
+            relaunch_argv(relaunch_target)
 
     sys.exit(code)
 

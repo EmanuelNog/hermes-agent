@@ -21,6 +21,10 @@ export const slashCmdCoreEn = {
       dashboardDisabled: 'update is disabled in hosted dashboard chat — the hosted environment is managed separately',
       exiting: 'exiting TUI to run update...'
     },
+    relaunch: {
+      dashboardDisabled: 'relaunch is disabled in hosted dashboard chat — refresh the page instead',
+      relaunching: 'relaunching the TUI...'
+    },
     mouse: {
       usage: 'usage: /mouse [on|off|toggle|wheel|buttons|all]',
       tracking: (mode: string) => `mouse tracking ${mode}`
