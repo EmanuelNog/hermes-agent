@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { accessSync, constants, readlinkSync } from 'node:fs'
+import { accessSync, constants } from 'node:fs'
 import { delimiter, join } from 'node:path'
 
 import { buildTuiResumeArgv } from './programResume.js'
@@ -172,23 +172,6 @@ const runSudo: SudoRunner = argv =>
     })
   })
 
-/** The pane tty this client is attached to (`/proc/self/fd/N` → `/dev/pts/N` on Linux). */
-export function terminalName(): null | string {
-  for (const fd of ['0', '1', '2']) {
-    try {
-      const link = readlinkSync(`/proc/self/fd/${fd}`)
-
-      if (link.startsWith('/dev/')) {
-        return link
-      }
-    } catch {
-      // Not Linux, or the descriptor is closed.
-    }
-  }
-
-  return null
-}
-
 function helperAvailable(): boolean {
   try {
     accessSync(HELPER_PATH, constants.X_OK)
@@ -213,11 +196,11 @@ function verdict(result: { code: null | number; stderr: string }): ForkWindowRes
 export async function openForkWindow(
   req: ForkWindowRequest,
   deps: {
+    callerPid?: number
     env?: NodeJS.ProcessEnv
     helperExists?: boolean
     run?: TmuxRunner
     runSudo?: SudoRunner
-    tty?: null | string
   } = {}
 ): Promise<ForkWindowResult> {
   const env = deps.env ?? process.env
@@ -231,10 +214,9 @@ export async function openForkWindow(
   }
 
   // Pane markers without $TMUX: sudo started this TUI inside another account's tmux. The helper
-  // creates the window on that user's server and the pane drops back to this account.
-  const tty = deps.tty === undefined ? (process.platform === 'linux' ? terminalName() : null) : deps.tty
-
-  if (!tty || !(deps.helperExists ?? helperAvailable())) {
+  // creates the window on that user's server (finding the pane by walking this pid's ancestry —
+  // sudo's use_pty hides the pane's own tty) and the pane drops back to this account.
+  if (!(deps.helperExists ?? helperAvailable())) {
     return { ok: false, reason: 'no-tmux' }
   }
 
@@ -246,7 +228,7 @@ export async function openForkWindow(
       HELPER_PATH,
       req.sessionId,
       req.cwd?.trim() ?? '',
-      tty,
+      String(deps.callerPid ?? process.pid),
       req.title ?? ''
     ])
   )

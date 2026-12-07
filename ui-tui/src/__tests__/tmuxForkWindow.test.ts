@@ -151,7 +151,7 @@ describe('openForkWindow', () => {
 describe('openForkWindow — pane of another account (sudo -u)', () => {
   const PANE_ENV = { PATH: '/usr/bin', SUDO_USER: 'nog', TERM: 'tmux-256color' } as NodeJS.ProcessEnv
 
-  it('asks the installed helper, naming the pane tty and the desktop user sudo recorded', async () => {
+  it('asks the installed helper with the caller pid and the desktop user sudo recorded', async () => {
     const runSudo = vi.fn(async (_argv: string[]): Promise<{ code: null | number; stderr: string }> => ({
       code: 0,
       stderr: ''
@@ -160,7 +160,7 @@ describe('openForkWindow — pane of another account (sudo -u)', () => {
     await expect(
       openForkWindow(
         { cwd: '/repo/app', sessionId: 'child', title: 'Parent #2' },
-        { env: PANE_ENV, helperExists: true, runSudo, tty: '/dev/pts/12' }
+        { callerPid: 4242, env: PANE_ENV, helperExists: true, runSudo }
       )
     ).resolves.toEqual({ ok: true })
     expect(runSudo).toHaveBeenCalledWith([
@@ -170,7 +170,7 @@ describe('openForkWindow — pane of another account (sudo -u)', () => {
       '/usr/local/sbin/hermes-tmux-fork',
       'child',
       '/repo/app',
-      '/dev/pts/12',
+      '4242',
       'Parent #2'
     ])
   })
@@ -179,16 +179,7 @@ describe('openForkWindow — pane of another account (sudo -u)', () => {
     const runSudo = vi.fn()
 
     await expect(
-      openForkWindow({ sessionId: 's' }, { env: PANE_ENV, helperExists: false, runSudo, tty: '/dev/pts/12' })
-    ).resolves.toEqual({ ok: false, reason: 'no-tmux' })
-    expect(runSudo).not.toHaveBeenCalled()
-  })
-
-  it('stays no-tmux when the client has no tty to identify its pane by', async () => {
-    const runSudo = vi.fn()
-
-    await expect(
-      openForkWindow({ sessionId: 's' }, { env: PANE_ENV, helperExists: true, runSudo, tty: null })
+      openForkWindow({ sessionId: 's' }, { callerPid: 4242, env: PANE_ENV, helperExists: false, runSudo })
     ).resolves.toEqual({ ok: false, reason: 'no-tmux' })
     expect(runSudo).not.toHaveBeenCalled()
   })
@@ -199,20 +190,20 @@ describe('openForkWindow — pane of another account (sudo -u)', () => {
     await expect(
       openForkWindow(
         { sessionId: 's' },
-        { env: { PATH: '/usr/bin', TERM: 'xterm-256color' }, helperExists: true, runSudo, tty: '/dev/pts/3' }
+        { callerPid: 4242, env: { PATH: '/usr/bin', TERM: 'xterm-256color' }, helperExists: true, runSudo }
       )
     ).resolves.toEqual({ ok: false, reason: 'no-tmux' })
     expect(runSudo).not.toHaveBeenCalled()
   })
 
-  it('surfaces sudo/helper stderr (no NOPASSWD rule, tty not a pane of that server)', async () => {
+  it('surfaces sudo/helper stderr (no NOPASSWD rule, caller not under a pane)', async () => {
     const runSudo = vi.fn(async (_argv: string[]): Promise<{ code: null | number; stderr: string }> => ({
       code: 1,
       stderr: 'sudo: a password is required'
     }))
 
     await expect(
-      openForkWindow({ sessionId: 's' }, { env: PANE_ENV, helperExists: true, runSudo, tty: '/dev/pts/12' })
+      openForkWindow({ sessionId: 's' }, { callerPid: 4242, env: PANE_ENV, helperExists: true, runSudo })
     ).resolves.toEqual({ ok: false, reason: 'failed', error: 'sudo: a password is required' })
   })
 })
