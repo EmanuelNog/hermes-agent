@@ -14,11 +14,13 @@ _TUI_HIDDEN: frozenset[str] = frozenset({"sethome", "set-home", "approve", "deny
 _TUI_EXTRA: list[tuple[str, str, str]] = [
     ("/logs", "Show recent gateway log lines", "TUI"),
     ("/mouse", "Set mouse tracking preset [on|off|toggle|wheel|buttons|all]", "TUI"),
+    ("/relaunch", "Restart the TUI in place, resuming this session", "TUI"),
 ]
 
 _SLASH_EXTRAS = [
     ("/logs", "Show recent gateway log lines"),
-    ("/mouse", "Set mouse tracking preset [on|off|toggle|wheel|buttons|all]")]
+    ("/mouse", "Set mouse tracking preset [on|off|toggle|wheel|buttons|all]"),
+    ("/relaunch", "Restart the TUI in place, resuming this session")]
 
 
 def _item(text: str, meta: str, display: str | None = None) -> dict:
