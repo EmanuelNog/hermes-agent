@@ -128,6 +128,7 @@ All slash commands work unchanged. A few are TUI-owned — they produce richer o
 | `/help` | Overlay with categorized commands, arrow-key navigable |
 | `/rewind` | Transcript browsing (no prime step): **←/→** pick an earlier prompt, **Enter** puts it in the composer to edit and resend (everything from it on is removed when you send), **f** forks a new session from just before it, **Esc** goes back. Also `Esc`, `Esc` on an empty composer |
 | `/resume` | Session switcher — list open TUI sessions, switch between them, close them, or start another one |
+| `/branch` (alias `/fork`) | Inside tmux the fork opens in a **new tmux window** running `hermes --tui --resume` at the session's directory, and this window stays on the original session; `/fork --here` switches in place instead. Outside tmux — or when the Hermes process cannot reach the tmux server (a `sudo -u` launch from another user's pane) — the current window switches onto the branch and the status line says why |
 | `/model` | Modal model picker grouped by provider, with cost hints |
 | `/skin` | Live preview — theme change applies as you browse |
 | `/verbose details` | Toggle verbose tool-call details (global or per-section) |

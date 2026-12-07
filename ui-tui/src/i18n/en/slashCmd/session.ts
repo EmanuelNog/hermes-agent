@@ -10,7 +10,9 @@ export const slashCmdSessionEn = {
       usage: '/bg <prompt>'
     },
     branch: {
-      branched: (title: string) => `branched → ${title}`
+      branched: (title: string) => `branched → ${title}`,
+      branchedWindow: (title: string) => `branched → ${title} · opened in a new tmux window`,
+      tmuxUnavailable: (reason: string) => `no tmux window (${reason}) — the branch opened in this window`
     },
     btw: {
       answering: (taskId: string) => `btw ${taskId} — answering from a conversation snapshot`,

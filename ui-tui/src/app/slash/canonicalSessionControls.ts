@@ -8,6 +8,7 @@ import { asRpcResult, rpcErrorMessage } from '../../lib/rpc.js'
 import { patchOverlayState } from '../overlayStore.js'
 import { getUiState, patchUiState } from '../uiStore.js'
 
+import { openBranchedSession } from './branchOpen.js'
 import type { SlashRunCtx } from './types.js'
 
 interface MutationGateway {
@@ -244,27 +245,20 @@ function isSupersededControl(
   )
 }
 
-export async function applyBranchResult(result: CanonicalControlResult, arg: string, ctx: SlashRunCtx) {
+export async function applyBranchResult(result: CanonicalControlResult, arg: string, ctx: SlashRunCtx, here = false) {
   if (!result.branched_session_id) {
     throw new Error(t('session.common.invalidResponse', 'branch'))
   }
 
-  // The child resume repaints the transcript; main's "branched →" line is printed after it, or the
-  // reset wipes it.
   const child = result.branched_session_id as string
-
-  await ctx.session.resumeById(child)
-
-  // Main named the child by its title ("Slash lane #2" for an untitled branch of "Slash lane").
+  // Read the child's title before landing it: a tmux window is named from it, and the in-place
+  // resume still repaints this view (main's "branched →" line prints after that reset).
   const info = await ctx.gateway.gw
     .request<{ title?: null | string }>('session.info', { session_id: child })
     .catch(() => null)
 
-  // The resume moved this view to the child, so the slash's own staleness check no longer applies:
-  // print only while the child is still the view's session.
-  if (getUiState().sid === child) {
-    ctx.transcript.sys(t('slashCmd.session.branch.branched', asRpcResult(info)?.title?.trim() || arg || child))
-  }
+  // Main named the child by its title ("Slash lane #2" for an untitled branch of "Slash lane").
+  await openBranchedSession(ctx, child, asRpcResult(info)?.title?.trim() || arg || child, { here })
 }
 
 function applyModelResult(result: CanonicalControlResult, sys: (text: string) => void) {
@@ -405,7 +399,8 @@ export async function runCanonicalSessionControl(
   operation: 'model' | 'branch' | 'compress',
   arg: string,
   ctx: SlashRunCtx,
-  confirm?: string
+  confirm?: string,
+  { here = false }: { here?: boolean } = {}
 ) {
   const gw = ctx.gateway.gw
 
@@ -433,7 +428,7 @@ export async function runCanonicalSessionControl(
     if (operation === 'model' && needsModelConfirmation(result)) {
       askModelConfirmation(result, arg, ctx, Boolean(confirm))
     } else if (operation === 'branch') {
-      await applyBranchResult(result, arg, ctx)
+      await applyBranchResult(result, arg, ctx, here)
     } else if (operation === 'model') {
       applyModelResult(result, ctx.transcript.sys)
     } else if (result.status === 'preview') {

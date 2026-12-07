@@ -1095,6 +1095,8 @@
   "slashCmd.session.bg.started",
   "slashCmd.session.bg.usage",
   "slashCmd.session.branch.branched",
+  "slashCmd.session.branch.branchedWindow",
+  "slashCmd.session.branch.tmuxUnavailable",
   "slashCmd.session.btw.answering",
   "slashCmd.session.btw.usage",
   "slashCmd.session.busy.mode",

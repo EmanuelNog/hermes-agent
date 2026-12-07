@@ -20,6 +20,7 @@ import type { PanelSection } from '../../../types.js'
 import { applyConfiguredTuiTheme } from '../../createGatewayEventHandler.js'
 import { patchOverlayState } from '../../overlayStore.js'
 import { getUiState, patchUiState } from '../../uiStore.js'
+import { openBranchedSession, parseBranchArg } from '../branchOpen.js'
 import { canonicalReasoning, canonicalUsage } from '../canonicalSessionCommands.js'
 import { runCanonicalSessionControl } from '../canonicalSessionControls.js'
 import type { SlashCommand, SlashRunCtx } from '../types.js'
@@ -377,23 +378,22 @@ export const sessionCommands: SlashCommand[] = [
 
   {
     aliases: ['fork'],
-    help: 'branch the session',
+    help: 'branch the session — a new tmux window when inside tmux (--here stays)',
     name: 'branch',
     run: (arg, ctx) => {
+      const { here, name } = parseBranchArg(arg)
+
       if (ctx.gateway.gw.isCanonical) {
-        return runCanonicalSessionControl('branch', arg, ctx)
+        return runCanonicalSessionControl('branch', name, ctx, undefined, { here })
       }
 
-      ctx.gateway.rpc<SessionBranchResponse>('session.branch', { name: arg, session_id: ctx.sid }).then(
+      ctx.gateway.rpc<SessionBranchResponse>('session.branch', { name, session_id: ctx.sid }).then(
         ctx.guarded<SessionBranchResponse>(r => {
           if (!r.session_id) {
             return
           }
 
-          // Resume hydrates destination authority/history before closing the
-          // source; changing only sid would inherit the source owner's epoch.
-          ctx.session.resumeById(r.session_id)
-          ctx.transcript.sys(t('slashCmd.session.branch.branched', r.title ?? ''))
+          void openBranchedSession(ctx, r.session_id, r.title ?? name, { checkView: false, here })
         })
       )
     }
