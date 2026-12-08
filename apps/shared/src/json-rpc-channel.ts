@@ -1,10 +1,14 @@
-import type { CanonicalClientIdentity, ClientCapabilitiesResult } from './gateway-contract.generated.js'
+import type {
+  CanonicalClientIdentity,
+  ClientCapabilitiesResult
+} from './gateway-contract.generated.js'
 import type { GatewayEvent } from './gateway-events.js'
 import {
   decideLivenessForceClose,
   LIVENESS_REPROBE_DELAY_MS,
   probeGatewayLiveness
 } from './gateway-liveness-policy.js'
+import { DEVICE_NOT_THIS, type UserDeviceDeclaration } from './user-device.js'
 
 export type GatewayRequestId = number | string
 
@@ -188,6 +192,13 @@ export interface JsonRpcRequestChannelOptions {
    */
   clientIdentity?: () => CanonicalClientIdentity | null | Promise<CanonicalClientIdentity | null>
   /**
+   * Read after each generation's capabilities answer, and again on `redeclareDevice()`: the user's
+   * own computer this client lets a backend on ANOTHER machine act on (`client.capabilities`
+   * `device`; mode `off` when the setting is Off), or null to stop declaring. Sent only to a backend
+   * that answered `device_bridge`; null is sent only to withdraw a device this generation declared. A host that names none (the default) sends nothing.
+   */
+  userDevice?: () => UserDeviceDeclaration | null | Promise<UserDeviceDeclaration | null>
+  /**
    * The folded post-upgrade handshake (``client.hello``): when ``gateway.ready`` advertises
    * ``resumed_handshake``, the channel sends `params()` as its first request and hands the answer to
    * `onResult` instead of the separate ``client.capabilities`` probe the legacy sequence opens with.
@@ -303,6 +314,12 @@ export class JsonRpcRequestChannel {
   private backendClientActivity = false
   /** The bound generation's backend supports cursor-paged project trees/sessions (`client.capabilities`). */
   private backendProjectSessionsPaging = false
+  /** The bound generation's backend accepts a user device declaration (`client.capabilities` `device_bridge`). */
+  private backendDeviceBridge = false
+  /** The generation a device is declared on (null: none, or withdrawn). */
+  private deviceDeclaredTo: JsonRpcTransport | null = null
+  /** Declarations go out in order, so a quick Off → On never lands as On → Off. */
+  private deviceDeclarations: Promise<void> = Promise.resolve()
   /** Settles once the bound generation's `client.capabilities` handshake completes (never rejects). */
   private capabilitiesReady: Promise<void> | null = null
   private readonly requestHandlers: ServerRequestHandler[] = []
@@ -315,6 +332,7 @@ export class JsonRpcRequestChannel {
       | 'onRequestHandlerError'
       | 'onUncorrelatedError'
       | 'onUnhandledRequest'
+      | 'userDevice'
       | 'workingSessionCount'
     >
   > &
@@ -326,6 +344,7 @@ export class JsonRpcRequestChannel {
       | 'onRequestHandlerError'
       | 'onUncorrelatedError'
       | 'onUnhandledRequest'
+      | 'userDevice'
       | 'workingSessionCount'
     >
 
@@ -346,6 +365,7 @@ export class JsonRpcRequestChannel {
       requestIdPrefix: options.requestIdPrefix ?? 'r',
       requestTimeoutMs: options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS,
       unrefTimers: options.unrefTimers ?? false,
+      userDevice: options.userDevice,
       workingSessionCount: options.workingSessionCount
     }
   }
@@ -396,6 +416,7 @@ export class JsonRpcRequestChannel {
     this.backendClarifyBatch = false
     this.backendClientActivity = false
     this.backendProjectSessionsPaging = false
+    this.backendDeviceBridge = false
     this.capabilitiesReady = null
 
     // First on the socket, before the owner's own requests: the backend reads frames in order, and its
@@ -413,6 +434,7 @@ export class JsonRpcRequestChannel {
     // Nothing is known about the next backend until its own `client.capabilities` answer.
     this.backendClientActivity = false
     this.backendProjectSessionsPaging = false
+    this.backendDeviceBridge = false
     this.capabilitiesReady = null
     this.rejectAllPending(error)
   }
@@ -573,6 +595,14 @@ export class JsonRpcRequestChannel {
           void send({ error: { code: JSON_RPC_SESSION_NOT_SHOWN, message } })
         }
       }
+    }
+
+    // Only a generation this window offered the computer to may act on it: any backend that learned
+    // the device id (another connection, a resumed replay on a new socket) is turned away here.
+    if (method.startsWith('device.') && (!this.transport || this.deviceDeclaredTo !== this.transport)) {
+      request.fail(DEVICE_NOT_THIS, 'This computer was not offered on this connection.')
+
+      return true
     }
 
     for (const handler of this.requestHandlers) {
@@ -790,6 +820,36 @@ export class JsonRpcRequestChannel {
     this.backendClarifyBatch = result?.canonical_clarify_batch === true
     this.backendClientActivity = result?.client_activity === true
     this.backendProjectSessionsPaging = result?.project_sessions_paging === true
+    this.backendDeviceBridge = result?.device_bridge === true
+
+    if (this.backendDeviceBridge) {
+      this.redeclareDevice()
+    }
+  }
+
+  /** (Re)send the bound generation's user device declaration — on its capabilities answer and on a setting change. */
+  redeclareDevice(): void {
+    const transport = this.transport
+
+    this.deviceDeclarations = this.deviceDeclarations.then(() => this.declareDevice(transport))
+  }
+
+  private async declareDevice(transport: JsonRpcTransport | null): Promise<void> {
+    const read = this.options.userDevice
+
+    if (!read || !transport || this.transport !== transport || !this.backendDeviceBridge) {
+      return
+    }
+
+    const device = await Promise.resolve(read()).catch(() => null)
+
+    // Nothing to withdraw on a generation that never declared.
+    if (this.transport !== transport || (!device && this.deviceDeclaredTo !== transport)) {
+      return
+    }
+
+    this.deviceDeclaredTo = device ? transport : null
+    await this.request('client.capabilities', { device }).catch(() => undefined)
   }
 
   /**

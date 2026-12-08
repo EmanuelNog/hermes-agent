@@ -199,7 +199,9 @@ def _summary_prompt(tail_mode: str) -> list[dict]:
     c.tail_mode = tail_mode
     sent: list[dict] = []
 
-    def fake_llm(messages: list[dict[str, str]], prompt_started_at: float) -> str:
+    # Upstream 224b75dce4 extended the signature with a data_use requirement (3rd positional arg);
+    # the stub must take it or the call site raises before the prompt is ever built.
+    def fake_llm(messages: list[dict[str, str]], prompt_started_at: float, *_upstream_extra) -> str:
         sent.extend(messages)
         return "summary placeholder"
 
