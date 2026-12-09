@@ -11070,6 +11070,18 @@
             "default": null,
             "title": "Yolo"
           },
+          "approval_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Approval Mode"
+          },
           "api_mode": {
             "anyOf": [
               {
@@ -12013,6 +12025,18 @@
             ],
             "default": null,
             "title": "Yolo"
+          },
+          "approval_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Approval Mode"
           },
           "api_mode": {
             "anyOf": [
@@ -12958,6 +12982,11 @@
             "title": "Client Activity",
             "type": "boolean"
           },
+          "client_activity_connection": {
+            "default": false,
+            "title": "Client Activity Connection",
+            "type": "boolean"
+          },
           "project_sessions_paging": {
             "default": false,
             "title": "Project Sessions Paging",
@@ -12966,6 +12995,11 @@
           "device_bridge": {
             "default": false,
             "title": "Device Bridge",
+            "type": "boolean"
+          },
+          "device_bridge_profiles": {
+            "default": false,
+            "title": "Device Bridge Profiles",
             "type": "boolean"
           }
         },
@@ -17831,6 +17865,20 @@
             "title": "Device Id",
             "type": "string"
           },
+          "profile": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
           "tool": {
             "maxLength": 64,
             "title": "Tool",
@@ -17962,6 +18010,20 @@
             "title": "Device Id",
             "type": "string"
           },
+          "profile": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
           "exec_id": {
             "maxLength": 64,
             "minLength": 1,
@@ -18002,6 +18064,20 @@
           "device_id": {
             "title": "Device Id",
             "type": "string"
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
           },
           "exec_id": {
             "maxLength": 64,
@@ -18100,6 +18176,20 @@
           "device_id": {
             "title": "Device Id",
             "type": "string"
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
           },
           "grant": {
             "maxLength": 200,
@@ -20337,6 +20427,33 @@
             "default": "",
             "title": "Skin Etag",
             "type": "string"
+          },
+          "skin_profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Skin Profile"
+          },
+          "profile_skins": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/SkinPayload"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile Skins"
           },
           "resumed_handshake": {
             "anyOf": [
@@ -46197,6 +46314,18 @@
             "default": "",
             "title": "Help Header",
             "type": "string"
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
           }
         },
         "title": "SkinPayload",
@@ -50743,6 +50872,16 @@
             "maxLength": 64,
             "title": "App Version",
             "type": "string"
+          },
+          "off_profiles": {
+            "default": [],
+            "items": {
+              "maxLength": 128,
+              "type": "string"
+            },
+            "maxItems": 512,
+            "title": "Off Profiles",
+            "type": "array"
           }
         },
         "required": [
