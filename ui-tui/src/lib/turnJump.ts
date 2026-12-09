@@ -48,7 +48,10 @@ export function adjacentTurnIndex(
   }
 
   for (let i = 0; i <= last; i++) {
-    if (isPrompt(items[i]!) && (rows[i] ?? 0) > top + 1) {
+    // LANDING_GAP, not 1: a landing puts the prompt it targeted at `top + LANDING_GAP`, so the
+    // stricter bound is what stops the next press from re-targeting that same prompt (which would
+    // scroll to the row we are already on and look stuck).
+    if (isPrompt(items[i]!) && (rows[i] ?? 0) > top + LANDING_GAP) {
       return i
     }
   }

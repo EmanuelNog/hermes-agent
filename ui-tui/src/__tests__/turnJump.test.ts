@@ -75,6 +75,52 @@ describe('jumpToAdjacentTurn', () => {
     }
   }
 
+  /** A handle that really moves: `scrollTo` sets the next `getScrollTop()`, so a second key press
+   *  sees where the first one landed (the static mock above cannot catch a sticky jump). */
+  const steppingHandle = (startTop: number) => {
+    let top = startTop
+    const calls: number[] = []
+
+    return {
+      calls,
+      getPendingDelta: () => 0,
+      getScrollTop: () => top,
+      scrollTo: (y: number) => {
+        calls.push(y)
+        top = y
+      },
+      scrollToBottom: () => {
+        calls.push(Number.POSITIVE_INFINITY)
+      }
+    }
+  }
+
+  it('steps down to the NEXT prompt after landing on one, not back onto it', () => {
+    // Four prompts, 12 rows apart: 0, 12, 24, 36.
+    const longItems = [
+      ...items,
+      { role: 'user' },
+      { role: 'assistant' }
+    ]
+    const longRows = [0, 6, 12, 18, 24, 30, 36, 42]
+    const h = steppingHandle(20)
+
+    expect(jumpToAdjacentTurn(h, longItems, longRows, 1)).toBe(4) // prompt at 24, lands at 22
+    expect(jumpToAdjacentTurn(h, longItems, longRows, 1)).toBe(6) // must move on to 36, not stay
+    expect(h.calls).toEqual([22, 34])
+    expect(jumpToAdjacentTurn(h, longItems, longRows, 1)).toBe(-1) // nothing below: bottom
+    expect(h.calls.at(-1)).toBe(Number.POSITIVE_INFINITY)
+  })
+
+  it('steps up to the previous prompt after landing on one', () => {
+    const h = steppingHandle(34)
+
+    expect(jumpToAdjacentTurn(h, items, rows, -1)).toBe(4) // prompt at 24, lands at 22
+    expect(jumpToAdjacentTurn(h, items, rows, -1)).toBe(2) // and on to 12
+    expect(jumpToAdjacentTurn(h, items, rows, -1)).toBe(0) // and on to the first
+    expect(h.calls).toEqual([22, 10, 0])
+  })
+
   it('scrolls to the previous prompt with the two-row gap', () => {
     const h = handle(20)
 
