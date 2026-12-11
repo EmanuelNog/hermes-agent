@@ -19,7 +19,7 @@ import subprocess
 
 import pytest
 
-from tools.file_operations import ShellFileOperations
+from tools.builtin.files.operations import ShellFileOperations
 
 # Big enough to prove containment, small enough to keep the test fast.
 GIANT = 5 * 1024 * 1024  # 5MB single line
@@ -58,7 +58,7 @@ def giant_dir(tmp_path):
 def _ops(giant_dir, engine):
     env = RecordingEnv(str(giant_dir))
     ops = ShellFileOperations(env)
-    ops._has_command = lambda cmd: cmd == engine
+    ops.shell.has_command = lambda cmd, cwd=None: cmd == engine
     return ops, env
 
 
