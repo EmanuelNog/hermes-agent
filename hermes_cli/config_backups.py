@@ -20,7 +20,6 @@ from typing import Optional
 
 logger = logging.getLogger(__name__)
 
-BACKUPS_SUBDIR = Path("backups") / "config"
 DEFAULT_KEEP = 5
 _LARGE_BACKUP_MIN_BYTES = 1024
 _SHRINK_ANCHOR_KEYS = frozenset({"model", "plugins", "delegation"})
@@ -41,7 +40,9 @@ _LEGACY_SIBLING_PATTERNS = (
 
 
 def backups_dir(config_path: Path) -> Path:
-    return config_path.parent / BACKUPS_SUBDIR
+    from hermes_cli.home_layout import HomeLayout
+
+    return HomeLayout.for_home(config_path.parent).config_backups_dir
 
 
 def list_config_backups(config_path: Path, reason: Optional[str] = None) -> list[Path]:
