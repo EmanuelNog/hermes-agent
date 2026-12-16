@@ -102,3 +102,47 @@ async def test_no_bound_session_is_refused_without_sending(tmp_path):
         edit = await asyncio.to_thread(handle.edit, "still nothing")
     assert (handle.ok, handle.error, edit["ok"]) == (False, "no_conversation", False)
     assert adapter.calls == []
+
+def test_local_multiline_post_carries_detail_for_the_tui_transcript():
+    from types import SimpleNamespace
+    from gateway.plugin_messages import PostTarget, _publish_local
+
+    class _Stream:
+        def __init__(self):
+            self.events = []
+
+        def publish(self, chat_id, payload, *, event_type):
+            self.events.append((chat_id, event_type, payload))
+            return True
+
+    stream = _Stream()
+    target = PostTarget(platform="local", chat_id="local-abc",
+                        live=SimpleNamespace(event_stream=stream), notice_key="plugin-message:panel:abc")
+    panel = "Provider allowance (read 01:51)\n  opencode-go  now 1% \u00b7 week 3%"
+    result = _publish_local(target, panel)
+    assert result == {"ok": True, "message_id": "plugin-message:panel:abc", "delivered": True}
+    chat_id, event_type, payload = stream.events[0]
+    assert (chat_id, event_type) == ("local-abc", "notification.show")
+    assert payload["text"] == "Provider allowance (read 01:51)"
+    assert payload["detail"] == panel  # the Ink TUI prints detail into the transcript
+    assert payload["kind"] == "sticky" and payload["level"] == "info"
+
+
+def test_local_single_line_post_keeps_text_without_detail():
+    from types import SimpleNamespace
+    from gateway.plugin_messages import PostTarget, _publish_local
+
+    class _Stream:
+        def __init__(self):
+            self.events = []
+
+        def publish(self, chat_id, payload, *, event_type):
+            self.events.append(payload)
+            return True
+
+    stream = _Stream()
+    target = PostTarget(platform="local", chat_id="local-abc",
+                        live=SimpleNamespace(event_stream=stream), notice_key="plugin-message:p:abc")
+    _publish_local(target, "step 1/2")
+    assert stream.events[0]["text"] == "step 1/2"
+    assert "detail" not in stream.events[0]

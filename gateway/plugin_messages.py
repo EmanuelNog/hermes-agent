@@ -115,9 +115,16 @@ def resolve(runner, *, session_key: str, route, plugin_home, plugin_id: str):
 
 
 def _publish_local(target: PostTarget, text: str) -> dict:
-    delivered = target.live.event_stream.publish(target.chat_id, {
-        "text": text, "level": "info", "kind": "sticky", "key": target.notice_key, "id": target.notice_key,
-    }, event_type="notification.show")
+    payload = {"text": text, "level": "info", "kind": "sticky", "key": target.notice_key,
+               "id": target.notice_key}
+    # A multi-line plugin post (the session-open provider-usage panel) cannot live in a TUI's
+    # one-line notice slot. `detail` is the notification contract's full-text channel: Desktop shows
+    # it in the toast body and the Ink TUI prints it into the transcript, so put the first line in
+    # `text` and the whole block in `detail`. Single-line posts stay as they were.
+    lines = [line for line in text.splitlines() if line.strip()]
+    if len(lines) > 1:
+        payload["text"], payload["detail"] = lines[0], text
+    delivered = target.live.event_stream.publish(target.chat_id, payload, event_type="notification.show")
     return {"ok": True, "message_id": target.notice_key, "delivered": bool(delivered)}
 
 

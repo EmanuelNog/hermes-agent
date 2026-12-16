@@ -172,3 +172,15 @@ carried. Compaction behaviour from here on is upstream's.
 Restore `archive/prefetch-compression` onto a branch, re-apply its commits, re-enable
 `compression.prefetch_margin` in the profile, and restore the daily-checklist step's prefetch
 gate in `hermes-fork-sync`.
+
+## 2026-12-16 — Local plugin posts: multi-line text goes in `detail` so the TUI can print it
+
+`PluginContext.post_message` on a local (TUI/Desktop) session publishes a `notification.show`
+notice; the Ink client renders only its one-line `text` in the status slot, so a multi-line plugin
+panel (hermes-provider-usage's session-open allowance block) was unreadable there while the same
+text arrived as an ordinary message on Telegram. `_publish_local` now puts the first line in `text`
+and the whole text in `detail` — the field whose contract already says "Ink TUI prints it into the
+transcript" (Desktop shows it in the toast body). Single-line posts are unchanged.
+
+**Rejected:** making the plugin detect the surface and post twice; `detail` is the notification
+contract's existing full-text channel for every local viewer.
