@@ -10,6 +10,9 @@ from __future__ import annotations
 import sys
 from typing import Any, Dict, Optional
 
+# The container type guard lives in hermes_cli.config (_expected_container_type /
+# _refuse_container_type_mismatch); the tables below stay here for config_value_checks.
+
 from hermes_cli.config_defaults import DEFAULT_CONFIG
 
 # Free-form mappings whose READERS convert every value (``{str(k): float(v) for ... .items()}``,
@@ -33,50 +36,6 @@ KNOWN_CONTAINER_TYPES = {
 }
 # List slots whose readers go through ``parse_config_string_list``: a bare name is one entry.
 SCALAR_AS_ONE_ITEM_LIST_KEYS = frozenset({"agent.disabled_toolsets", "skills.disabled"})
-
-
-def _expected_container_type(key: str, user_config: dict[str, Any]) -> Optional[str]:
-    """``"list"`` / ``"mapping"`` when the schema (``DEFAULT_CONFIG``, the known-container table,
-    or the value already on disk) fixes *key* to a container; ``None`` for scalars and open paths.
-    A single-segment key that is a mapping *section* in the schema skips the lookup: replacing a
-    whole section is ``_guard_section_overwrite``'s call (``--force``, the bare ``model`` shorthand)."""
-    from hermes_cli.config import _get_nested, _split_key_path, cfg_get
-
-    parts = _split_key_path(key)
-    schema_node = cfg_get(DEFAULT_CONFIG, *parts)
-    if len(parts) == 1 and isinstance(schema_node, dict):
-        schema_node = None
-    existing = _get_nested(user_config, key)
-    for node in (schema_node, KNOWN_CONTAINER_TYPES.get(key), existing):
-        if isinstance(node, dict) or node == "mapping":
-            return "mapping"
-        if isinstance(node, list) or node == "list":
-            return "list"
-    return None
-
-
-def refuse_container_type_mismatch(key: str, value: Any, user_config: dict[str, Any], force: bool) -> Any:
-    """Hard guardrail: never store a value of the wrong shape where the schema wants a list or a
-    mapping — every reader would ignore it while ``config get`` echoed it back. ``--force`` keeps
-    its documented meaning (replace a whole mapping section); a non-list in a list slot is never
-    readable, so it has no override. Returns the value to store: a bare name for a
-    ``parse_config_string_list``-read slot becomes a one-item list."""
-    from hermes_cli.config import _exit_invalid
-
-    expected = _expected_container_type(key, user_config)
-    if expected is None:
-        return value
-    if expected == "list" and isinstance(value, str) and key in SCALAR_AS_ONE_ITEM_LIST_KEYS:
-        return [value]
-    ok = isinstance(value, list) if expected == "list" else isinstance(value, dict)
-    if ok or (expected == "mapping" and force):
-        return value
-    got = type(value).__name__ if not isinstance(value, str) else "string"
-    literal = "[item, ...]" if expected == "list" else "{key: value}"
-    _exit_invalid(
-        f"✗ Cannot set '{key}': it must be a {expected}, got a {got} — nothing was written.\n"
-        f"  Pass a YAML/JSON literal, e.g.:\n    hermes config set {key} '{literal}'\n"
-        "  or edit config.yaml directly.")
 
 
 def _guard_section_overwrite(key: str, value: Any, user_config: dict[str, Any], force: bool) -> str:
