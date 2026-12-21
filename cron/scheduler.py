@@ -407,6 +407,11 @@ INCIDENT_ALERT_MIN_AGE_SECONDS = 120.0
 """An unannounced incident younger than this may still be getting its own per-run ping (a run
 records the incident right before delivering its failure notice), so the sweep leaves it alone."""
 
+INCIDENT_ALERT_MAX_AGE_SECONDS = 7 * 24 * 3600.0
+"""Stale incidents are history, not news: a never-announced row older than this is left to
+`hermes cron incidents` (the operator's inspection) instead of being retro-alerted by the first
+sweep after a deploy."""
+
 _INCIDENT_ALERT_RETRY_SECONDS = 600.0
 """After a failed alert send, wait this long before trying the same incident again (the tick
 runs every 60s and must not hammer a dead delivery lane)."""
@@ -432,7 +437,7 @@ def _unannounced_incidents() -> list[dict]:
             age = _elapsed_seconds(now, seen)
         except (TypeError, ValueError):
             age = INCIDENT_ALERT_MIN_AGE_SECONDS
-        if age >= INCIDENT_ALERT_MIN_AGE_SECONDS:
+        if INCIDENT_ALERT_MIN_AGE_SECONDS <= age <= INCIDENT_ALERT_MAX_AGE_SECONDS:
             out.append(inc)
     return out
 

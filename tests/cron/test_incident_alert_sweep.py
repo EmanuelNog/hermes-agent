@@ -153,6 +153,25 @@ def test_local_failure_lane_marks_alerted_without_a_send(temp_home):
     assert get_incident(incident_id)["state"] == "alerted"
 
 
+def test_ancient_incident_is_not_retro_alerted(temp_home, monkeypatch):
+    """A months-old never-announced row is history: the first sweep must not resurrect it."""
+    from cron import scheduler
+    from cron.incidents import get_incident
+
+    job = _new_job(name="ancient", deliver="telegram")
+    incident_id = _open_incident(job)
+    _age_incident(temp_home, incident_id, 8 * 24 * 3600)
+
+    sent: list = []
+    monkeypatch.setattr(
+        scheduler, "_deliver_result",
+        lambda *a, **k: sent.append(a) or None)
+
+    assert scheduler._alert_unannounced_incidents() == 0
+    assert sent == []
+    assert get_incident(incident_id)["state"] == "detected"
+
+
 def test_closed_incident_stays_silent(temp_home, monkeypatch):
     """An operator-acked (closed) incident is never re-announced by the sweep."""
     from cron import scheduler
