@@ -131,6 +131,13 @@ def _tick_admitted(
             return 0
 
         _pre_dispatch_housekeeping(_sched, headless)
+        # Incidents recorded without a per-run ping (a run closed as lost work: fire-claim
+        # ownership lost, stale result discarded) reach the operator here, on every tick —
+        # idle ones included, since the ticker is the only carrier.
+        try:
+            _sched._alert_unannounced_incidents(adapters=adapters, loop=loop)
+        except Exception as _inc_exc:
+            logger.exception("Unannounced-incident alert sweep failed: %s", _inc_exc)
         # Periodic worktree GC (6h, threaded) — the only sweep gateway-only boxes get.
         try:
             _sched._maybe_run_worktree_maintenance()

@@ -403,6 +403,82 @@ def _mark_incident_alerted(incident_id: Optional[str]) -> None:
         logger.debug("Failed marking incident %s alerted: %s", incident_id, exc)
 
 
+INCIDENT_ALERT_MIN_AGE_SECONDS = 120.0
+"""An unannounced incident younger than this may still be getting its own per-run ping (a run
+records the incident right before delivering its failure notice), so the sweep leaves it alone."""
+
+_INCIDENT_ALERT_RETRY_SECONDS = 600.0
+"""After a failed alert send, wait this long before trying the same incident again (the tick
+runs every 60s and must not hammer a dead delivery lane)."""
+
+_incident_alert_attempts: dict[str, float] = {}
+
+
+def _unannounced_incidents() -> list[dict]:
+    """Incidents recorded but never announced: ``detected`` with no ``alerted_at``, old enough
+    that no run is still delivering its own per-run ping."""
+    from cron.incidents import list_incidents
+    from cron.jobs import _elapsed_seconds, _ensure_aware
+
+    now = _hermes_now()
+    out: list[dict] = []
+    for inc in list_incidents("detected"):
+        if inc.get("alerted_at"):
+            continue
+        if (inc.get("failure_type") or "") == "delivery_failed":
+            continue  # a failed send, not a lost run: the job's own delivery lane owns it
+        try:
+            seen = _ensure_aware(datetime.fromisoformat(str(inc.get("last_seen_at"))))
+            age = _elapsed_seconds(now, seen)
+        except (TypeError, ValueError):
+            age = INCIDENT_ALERT_MIN_AGE_SECONDS
+        if age >= INCIDENT_ALERT_MIN_AGE_SECONDS:
+            out.append(inc)
+    return out
+
+
+def _alert_unannounced_incidents(adapters=None, loop=None) -> int:
+    """Deliver the failure notice for incidents that were recorded but never announced.
+
+    A run closed as lost work (``record_discarded_result``: fire-claim ownership lost, stale
+    result discarded) only opens a ``cron_incidents`` row — no per-run ping leaves that path, so
+    the row sat in ``detected`` with ``alerted_at`` NULL and the operator never heard of the lost
+    run. This sweep, run on every tick under the tick lock, sends the standard failure notice
+    through the job's failure lane and marks the incident alerted; a delivery error leaves it
+    detected for a later retry. A removed job is skipped (no lane to address); a ``local``
+    failure lane marks alerted without sending (the structural opt-out). Returns the count
+    alerted."""
+    from cron.jobs import get_job
+
+    alerted = 0
+    now_mono = time.monotonic()
+    for inc in _unannounced_incidents():
+        incident_id = str(inc.get("id") or "")
+        last_try = _incident_alert_attempts.get(incident_id)
+        if last_try is not None and now_mono - last_try < _INCIDENT_ALERT_RETRY_SECONDS:
+            continue
+        job = get_job(str(inc.get("job_id") or ""))
+        if not job:
+            continue
+        _incident_alert_attempts[incident_id] = now_mono
+        content = _summarize_cron_failure_for_delivery(job, inc.get("error") or "")
+        try:
+            delivery_error = _deliver_result(
+                job, content, adapters=adapters, loop=loop, for_failure=True)
+        except Exception as exc:
+            logger.exception("Incident alert delivery failed for job %s: %s", inc.get("job_id"), exc)
+            continue
+        if delivery_error:
+            logger.warning(
+                "Incident alert %s not delivered for job %s: %s",
+                incident_id, inc.get("job_id"), delivery_error)
+            continue
+        _mark_incident_alerted(incident_id)
+        _incident_alert_attempts.pop(incident_id, None)
+        alerted += 1
+    return alerted
+
+
 class CronPromptInjectionBlocked(Exception):
     """Raised by _build_job_prompt when the assembled prompt (incl. runtime-loaded skill content,
     unseen by create-time scanning) trips the injection scanner; run_job turns it into a clean
