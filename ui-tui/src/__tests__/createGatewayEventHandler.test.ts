@@ -1265,7 +1265,7 @@ describe('createGatewayEventHandler', () => {
     })
 
     createGatewayEventHandler(ctx)({ payload: {}, type: 'gateway.ready' } as any)
-
+    expect(ctx.gateway.rpc).toHaveBeenCalledWith('provider.auth.status', {})
     await vi.waitFor(() => expect(newSession).toHaveBeenCalled())
     expect(resumeById).not.toHaveBeenCalled()
   })
@@ -1667,7 +1667,7 @@ describe('createGatewayEventHandler', () => {
             })
         )
         const onEvent = createGatewayEventHandler(ctx)
-        const info = { model: 'test', tools: {}, skills: {}, execution_epoch: 'owner', execution_generation: 2 }
+        const info = { model: 'test', tools: {}, skills: {}, execution_epoch: 'owner', execution_generation: 2, queue_held: false }
         patchUiState({ sid: 'sess-1', info })
 
         const emit = (type: string, payload = {}) =>

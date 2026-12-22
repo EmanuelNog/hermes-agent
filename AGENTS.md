@@ -1,37 +1,36 @@
 # Hermes Agent - Development Guide
 
-This root file is a hub: what applies everywhere, then a routing table. Each area's `AGENTS.md`
-loads automatically when you work in that directory; read it before editing there.
-`python scripts/check` caps this file at 12k chars and every root-to-area chain at 30k: long form
-goes in `apps/docs/content/en/developer-guide/`.
+Read each area's auto-loaded `AGENTS.md` before editing. `scripts/check`: 12k chars here,
+30k per chain. Long form: `apps/docs/content/en/developer-guide/`.
 
 **Never give up on the right solution.**
 
-## What Hermes Is
+## Design and review rules
 
-Hermes is one agent core across a CLI, a TUI, an Electron desktop app, a web dashboard, ACP
-editors and a messaging gateway (25+ platform plugins), extended through **plugins and skills**,
-not by growing the core.
+One core serves CLI, TUI, Desktop, web, ACP and messaging. Extend via plugins and skills.
 
-Two invariants lens every design decision and every review:
-
+- **Make every effort to keep existing workflows working across updates.** When making
+  changes or reviewing PRs, ask: what might users reasonably rely on today, even if it’s
+  undocumented? A new prompt can break an unattended job even when the feature still works
+  interactively. Take that risk seriously, including for security fixes. Look for a way to
+  preserve the workflow and the protection. Weigh any unavoidable disruption against the
+  benefit before recommending the change.
 - **Per-conversation prompt caching is sacred.** Mutating past context, swapping toolsets,
   reloading memories or rebuilding the system prompt mid-conversation breaks the cached prefix and
-  multiplies cost; the ONE exception is context compression. Slash commands that change
+  multiplies the user's cost; the ONE exception is context compression. Slash commands that change
   system-prompt state defer to the next session, with an opt-in `--now` (`/skills install --now`).
 - **The core is a narrow waist; capability lives at the edges.** Every model tool is sent on
   every API call, so the bar for a new *core* tool is high. New capability should arrive as a
   CLI command + skill, a service-gated tool, or a plugin — not as core surface.
 
-Changing the stock system prompt or `tools[]` fails `tests/ci/test_prompt_surface.py` until
-`scripts/ci/prompt_surface.py render` is committed with it; the snapshot needs a
-hermes-agent-core approval to merge.
+A change to the stock system prompt or `tools[]` fails `tests/ci/test_prompt_surface.py` until
+`scripts/ci/prompt_surface.py render` is committed with it, and that snapshot
+(`tests/fixtures/prompt_surface/`) needs a hermes-agent-core approval to merge.
 
 ## Contribution rubric
 
-The project's intent layer, for contributors and for the triage sweeper (which may only close on
-`implemented_on_main`, `cannot_reproduce` or `incoherent`; taste-based closes are a maintainer's
-call, and when in doubt a PR stays open). Long form with examples:
+Triage sweeper: close only on `implemented_on_main`, `cannot_reproduce` or `incoherent`.
+Maintainers decide taste; if unsure, leave open. Examples:
 `apps/docs/content/en/developer-guide/contributing.md` § Contribution rubric.
 
 **Wanted:** real bug fixes (repro on `main`, the exact line, the whole class incl. sibling paths);
@@ -57,7 +56,8 @@ hardening is ordinary public work. Name the §2 boundary crossed, with a repro o
 
 **Footprint ladder** (take the highest rung that solves it): extend existing code → CLI command +
 skill → service-gated tool (`check_fn` answers reachability/opt-in, never per-session surface) →
-plugin → MCP server in the catalog → new core tool (fundamental and otherwise unreachable).
+plugin → MCP server in the catalog → new core tool (fundamental, broadly useful, unreachable
+otherwise).
 
 ## Development Environment
 
@@ -66,7 +66,8 @@ plugin → MCP server in the catalog → new core tool (fundamental and otherwis
 environment in `CONTRIBUTING.md`. **`python scripts/check`** (`just check`) runs every blocking
 lint check CI runs, with CI's pinned tools; `--install-hook pre-push` runs it on every push (re-run
 after pulling to refresh the hook). `just` lists every developer command (lefthook calls the same
-recipes); a new command is a `scripts/` file plus a recipe. `HX0xx`/`PS-P0x` rules live in `scripts/code_health/config.py`; `# noqa` does not waive a finding,
+recipes); a new command is a `scripts/` file plus a recipe. The `HX0xx`/`PS-P0x` rules and their
+fixes are in `scripts/code_health/config.py`; `# noqa` does not waive a finding,
 `# health: allow <RULE> -- <why>` does.
 
 ## Project Structure
@@ -84,8 +85,8 @@ hermes-agent/
 └── apps/docs/            # Fumadocs docs app
 ```
 
-**User state:** `~/.hermes/config.yaml` (settings), `.env` (secrets only), `logs/`; profile-aware
-via `get_hermes_home()`.
+**User state:** `~/.hermes/config.yaml` (settings), `.env` (secrets only), `logs/` (`hermes logs`);
+all profile-aware via `get_hermes_home()`.
 
 ### Packages and Python shape
 
@@ -113,9 +114,6 @@ per variant and a name → variant table (`terminal_backends/`, its table still 
 
 ## Rules that apply everywhere
 
-- **Share the tree:** `git worktree list` first; reuse the worktree+branch on the same subject and
-  Agent Mail its agent, else create one named for the work (new subject → new branch;
-  `CONTRIBUTING.md`).
 - **No defensive clutter:** no wrappers or `try/except: pass` around code that cannot fail, no flags
   nobody sets, no dead code wired in without E2E proof. Comments keep the WHY, cut the WHAT.
 - **Never infer process identity from argv substrings;** use
@@ -128,6 +126,7 @@ per variant and a name → variant table (`terminal_backends/`, its table still 
   explicitly; `os.environ`, module globals and import-time values hold the launch profile's, so an
   unbound read is a silent default-profile leak. Binding points and seams: `gateway/AGENTS.md`
   § Profile scope (HX002/HX004/HX005/HX012, PS-P05/P06).
+- **state.db only via `persistence_assembly`** (`persistence/AGENTS.md`).
 - **Machine facts and executable lookup go through `hermes_platform`.**
 - **Dependencies carry upper bounds** (`>=floor,<next_major`; git URLs and Actions pinned to a SHA);
   after editing `pyproject.toml` run `hermes pm lock` and commit `uv.lock`; never mutate a Hermes

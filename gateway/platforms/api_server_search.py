@@ -3,19 +3,17 @@
 Why this exists: `/api/sessions?title=` resolves through `_chain_search_where`, which matches session
 titles and ids only. An API client (an orchestrating agent, for instance) therefore cannot look up what
 was *said* in a transcript unless it pulls whole sessions and reads them itself. This module answers
-that with the same index `session_search` uses.
+that through the public Persistence search contract.
 
-Read-only by construction: one SELECT, no writes, no session creation.
+Read-only by construction: one search, no writes, no session creation.
 """
 
 from __future__ import annotations
 
-import sqlite3
 from typing import Any, Iterable, Sequence
 
 MAX_LIMIT = 100
 DEFAULT_LIMIT = 20
-SNIPPET_TOKENS = 24
 DEFAULT_ROLES: tuple[str, ...] = ("user", "assistant")
 
 
@@ -48,68 +46,6 @@ def _roles(roles: Sequence[str] | Iterable[str] | None) -> tuple[str, ...]:
     return cleaned or DEFAULT_ROLES
 
 
-def search_messages(
-    conn: sqlite3.Connection,
-    query: str,
-    *,
-    limit: int | None = DEFAULT_LIMIT,
-    session_id: str | None = None,
-    roles: Sequence[str] | Iterable[str] | None = None,
-) -> list[dict]:
-    """Return hits as dicts: session_id, message_id, role, timestamp, snippet, session_title.
-
-    Raises ValueError for an empty query or an FTS5 syntax error, so the handler can answer 400
-    instead of 500 — a malformed query is the caller's mistake, not the server's.
-    """
-    text = (query or "").strip()
-    if not text:
-        raise ValueError("query is required")
-
-    role_list = _roles(roles)
-    placeholders = ",".join("?" for _ in role_list)
-    sql = f"""
-        SELECT m.id          AS message_id,
-               m.session_id  AS session_id,
-               m.role        AS role,
-               m.timestamp   AS timestamp,
-               snippet(messages_fts, 0, '', '', '…', {SNIPPET_TOKENS}) AS snippet,
-               (SELECT s.title FROM sessions s WHERE s.id = m.session_id) AS session_title
-        FROM messages_fts
-        JOIN messages m ON m.id = messages_fts.rowid
-        WHERE messages_fts MATCH ?
-          AND m.role IN ({placeholders})
-    """
-    params: list[object] = [text, *role_list]
-    if session_id and session_id != "*":
-        sql += " AND m.session_id = ?"
-        params.append(session_id)
-    sql += " ORDER BY m.timestamp DESC, m.id DESC LIMIT ?"
-    params.append(_clamp_limit(limit))
-
-    try:
-        rows = conn.execute(sql, params).fetchall()
-    except sqlite3.OperationalError as err:
-        message = str(err)
-        lowered = message.lower()
-        if "fts5" in lowered or "syntax error" in lowered:
-            raise ValueError(f"fts5: {message}") from err
-        if "no such table" in lowered:
-            raise ValueError(f"fts5: search index unavailable ({message})") from err
-        raise
-
-    hits: list[dict] = []
-    for message_id, sess, role, timestamp, snip, title in rows:
-        hits.append({
-            "session_id": sess,
-            "message_id": message_id,
-            "role": role,
-            "timestamp": timestamp,
-            "snippet": _redact(snip or ""),
-            "session_title": title,
-        })
-    return hits
-
-
 def search_store(
     store: Any,
     query: str,
@@ -118,7 +54,8 @@ def search_store(
     session_id: str | None = None,
     roles: Sequence[str] | Iterable[str] | None = None,
 ) -> list[dict]:
-    """The same hits as :func:`search_messages`, answered from a ``Persistence`` handle.
+    """Return hits as dicts (session_id, message_id, role, timestamp, snippet, session_title) from a
+    ``Persistence`` handle.
 
     The route must not reach for a private raw connection: the store's public ``search``
     repository already sanitizes the query and applies the filters, and ``sessions.get_title``
