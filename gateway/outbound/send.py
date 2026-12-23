@@ -370,10 +370,14 @@ def _secret_sources_state(user_config):
     return ", ".join(states) or "none configured"
 
 
-def _home_chat_id(config, platform, platform_name, pconfig):
+def _home_chat_id(config, platform, platform_name, pconfig=None):
     """``(home chat_id, home thread_id, None)`` or ``(None, None, actionable error)``; the thread is
-    where /sethome ran (a Telegram topic). A send while disabled uses the home of the *pconfig* it sends with."""
-    send_only = pconfig is not config.platforms.get(platform)
+    where /sethome ran (a Telegram topic). A send while disabled uses the home of the *pconfig* it sends with.
+    ``pconfig`` omitted — the 3-argument form official plugin suites still call — resolves the platform's own
+    config, i.e. the home exactly as before the send-only seam (chk-j3si.287)."""
+    own = config.platforms.get(platform)
+    pconfig = own if pconfig is None else pconfig
+    send_only = pconfig is not own
     home = pconfig.home_channel if send_only else config.get_home_channel(platform)
     if home:
         return home.chat_id, getattr(home, "thread_id", None) or None, None

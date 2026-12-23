@@ -7,11 +7,29 @@ names it.
 
 | date | entry | state |
 |---|---|---|
+| 2026-12-23 | [Send: the 3-argument `_home_chat_id` form still resolves the home](#2026-12-23--send-the-3-argument-_home_chat_id-form-still-resolves-the-home) | active |
 | 2026-12-03 | [Upstream port: adopt the module moves, drop the launch-route helpers](#2026-12-03--upstream-port-adopt-the-module-moves-drop-the-launch-route-helpers) | active |
 | 2026-11-25 | [Compaction: no archive index; upstream's ownership rule stands](#2026-11-25--compaction-no-archive-index-upstreams-ownership-rule-stands) | active |
 | 2026-11-14 | [Compaction: no async/prefetch; keep default compression](#2026-11-14--compaction-no-asyncprefetch-keep-default-compression) | active |
 
 ---
+
+## 2026-12-23 — Send: the 3-argument `_home_chat_id` form still resolves the home
+
+**Decision.** `gateway/outbound/send.py::_home_chat_id` takes `pconfig=None`; omitted, it is the
+platform's own config, so a caller written against the pre-send-only 3-argument form resolves the
+home exactly as before the seam. The official weixin catalog plugin's suite
+(`tests/test_plugin_packaging.py`, 2 parametrized cases) calls that form and failed with a
+`TypeError` after the send-only pconfig change landed upstream (chk-j3si.287). The 4-argument call
+site is unchanged; `tests/gateway/outbound/test_send_only.py::test_home_chat_id_answers_the_three_argument_call_plugin_suites_make`
+pins both forms.
+
+**Rejected.** Patching the installed catalog plugin's test (the next `hermes plugins update`
+overwrites it, and the plugin is upstream's — we neither push to nor file against a third-party
+repo); deleting the send-only seam (upstream's feature).
+
+**Deletion condition.** Delete when the upstream plugin test passes `pconfig` (or calls a public
+resolver): the compat is then unowned and the hunk retires via `scripts/fork-hunk-retirements.txt`.
 
 ## 2026-12-03 — Upstream port: adopt the module moves, drop the launch-route helpers
 

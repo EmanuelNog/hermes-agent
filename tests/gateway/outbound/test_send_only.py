@@ -51,3 +51,21 @@ def test_a_send_only_home_delivers_through_the_plugins_standalone_sender(monkeyp
         assert calls == [(True, "k1", {"a": "b"}, "chat-1", "hi")]
     else:
         assert calls == [] and "not configured" in result["error"].lower()
+
+
+def test_home_chat_id_answers_the_three_argument_call_plugin_suites_make(monkeypatch, tmp_path):
+    """Official plugin suites call the pre-send-only 3-argument form (their test of the env→home bridge):
+    without ``pconfig`` the home resolves from the platform's own config, exactly as before the seam; an
+    explicit differing ``pconfig`` still wins so a send-only home keeps its own home."""
+    from gateway.config import GatewayConfig, HomeChannel, Platform, PlatformConfig
+    from gateway.outbound.send import _home_chat_id
+
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    platform = Platform("telegram")
+    own = PlatformConfig(enabled=False, token="tok-1234", extra={"account_id": "acc@im.bot"},
+                         home_channel=HomeChannel(platform=platform, chat_id="chat-own", name="telegram"))
+    config = GatewayConfig(platforms={platform: own})
+    assert _home_chat_id(config, platform, "telegram") == ("chat-own", None, None)
+    other = PlatformConfig(enabled=True,
+                           home_channel=HomeChannel(platform=platform, chat_id="chat-other", name="telegram"))
+    assert _home_chat_id(config, platform, "telegram", other) == ("chat-other", None, None)
