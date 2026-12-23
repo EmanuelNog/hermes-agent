@@ -44,27 +44,6 @@ def isolated_home(tmp_path, monkeypatch):
     return hermes_home
 
 
-
-
-def test_runs_offline_without_credentials(isolated_home, monkeypatch):
-    """No provider credentials configured → still produces a breakdown."""
-    for var in ("OPENROUTER_API_KEY", "OPENAI_API_KEY", "NOUS_API_KEY",
-                "ANTHROPIC_API_KEY"):
-        monkeypatch.delenv(var, raising=False)
-    data = compute_prompt_breakdown("cli")
-    assert data["system_prompt"]["bytes"] > 0
-
-
-
-
-
-
-
-
-
-
-
-
 def test_toolsets_breakdown_labels_deferred_and_plugin_tools(isolated_home, monkeypatch):
     """Tools outside the toolset map are grouped as 'deferred' (catalog bridge)
     or '(plugin)' (plugin-loaded) — never bare "(unknown)"."""

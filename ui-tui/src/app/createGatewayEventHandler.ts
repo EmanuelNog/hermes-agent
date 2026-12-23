@@ -1,3 +1,4 @@
+// health: allow FILE_LINES -- upstream port 2026-12-23: upstream 85a0223d52 moves the status.update switch body into handleStatusUpdate and lands the file at 1999 (target 2000); the fork's recall-hint branch (its only customisation here) puts it at 2009. The sanctioned fix is the folder split (chk-wodk.99).
 import { execFile } from 'child_process'
 
 import { forceRedraw, onTerminalBackground, onTerminalForeground } from '@hermes/ink'
@@ -573,6 +574,13 @@ function handleVoiceTranscript(
   })
 }
 
+// What the ended turn's job card saved, one transcript line each, below the reply.
+function writeHeldOutcomes(sys: (text: string) => void) {
+  for (const line of turnController.takeHeldOutcomes()) {
+    sys(line)
+  }
+}
+
 interface ErrorEventSinks {
   panel: GatewayEventHandlerContext['transcript']['panel']
   setStatus: (status: string) => void
@@ -594,6 +602,7 @@ function handleErrorEvent(
   const message = String(payload?.message || t('gatewayMsg.error.unknown'))
 
   turnController.recordError(message)
+  writeHeldOutcomes(sys)
   flashPet('failed')
 
   turnController.pushActivity(message, 'error')
@@ -1229,6 +1238,76 @@ export function createGatewayEventHandler(ctx: GatewayEventHandlerContext): (ev:
     })
   }
 
+  const handleStatusUpdate = (p: Extract<AnyGatewayEvent, { type: 'status.update' }>['payload']) => {
+    if (!p?.text) {
+      return
+    }
+
+    // The transcript keeps what a job card saved; the status bar and activity list would repeat it.
+    if (p.kind === 'schedule_outcome') {
+      if (!turnController.holdOutcome(p.text)) {
+        sys(p.text)
+      }
+
+      return
+    }
+
+    if (p.kind === 'goal') {
+      sys(p.text)
+
+      const brief = p.text.startsWith('✓')
+        ? t('gatewayMsg.goal.complete')
+        : p.text.startsWith('↻')
+          ? t('gatewayMsg.goal.continuing')
+          : p.text.startsWith('⏸')
+            ? t('gatewayMsg.goal.paused')
+            : 'ready'
+
+      setStatus(brief)
+      restoreStatusAfter(6000)
+
+      return
+    }
+
+    setStatus(p.text)
+
+    if (p.kind === 'recall') {
+      // A recall hint is durable context, not ambient meta: the activity section is hidden by
+      // default, so filing it there (the lifecycle path below) showed the user nothing. Its own
+      // msg kind also keeps the crop rows out of the long-system-message collapse.
+      ctx.transcript.appendMessage({ kind: 'recall', role: 'system', text: p.text })
+      restoreStatusAfter(4000)
+
+      return
+    }
+
+    if (p.kind === 'compressing' || p.kind === 'compacting') {
+      sys(p.text)
+      turnController.clearStatusTimer()
+      patchUiState({ compacting: true })
+
+      return
+    }
+
+    if (p.kind === 'compacted') {
+      patchUiState({ compacting: false })
+    }
+
+    if (!p.kind || p.kind === 'status') {
+      return
+    }
+
+    if (turnController.lastStatusNote !== p.text) {
+      turnController.lastStatusNote = p.text
+      turnController.pushActivity(
+        p.text,
+        p.kind === 'error' ? 'error' : p.kind === 'warn' || p.kind === 'approval' ? 'warn' : 'info'
+      )
+    }
+
+    restoreStatusAfter(4000)
+  }
+
   const providerAuthHealth = createProviderAuthHealthHandler({
     clearNotice: key => turnController.clearNotice(key),
     showNotice: payload => showGatewayNotice(payload)
@@ -1369,73 +1448,14 @@ export function createGatewayEventHandler(ctx: GatewayEventHandlerContext): (ev:
 
       case 'message.start':
         resetAgentsNudgeTurnState()
+        writeHeldOutcomes(sys) // the last turn ended without its message.complete
         turnController.startMessage()
 
         return
-      case 'status.update': {
-        const p = ev.payload
-
-        if (!p?.text) {
-          return
-        }
-
-        if (p.kind === 'goal') {
-          sys(p.text)
-
-          const brief = p.text.startsWith('✓')
-            ? t('gatewayMsg.goal.complete')
-            : p.text.startsWith('↻')
-              ? t('gatewayMsg.goal.continuing')
-              : p.text.startsWith('⏸')
-                ? t('gatewayMsg.goal.paused')
-                : 'ready'
-
-          setStatus(brief)
-          restoreStatusAfter(6000)
-
-          return
-        }
-
-        setStatus(p.text)
-
-        if (p.kind === 'recall') {
-          // A recall hint is durable context, not ambient meta: the activity section is hidden by
-          // default, so filing it there (the lifecycle path below) showed the user nothing. Its own
-          // msg kind also keeps the crop rows out of the long-system-message collapse.
-          ctx.transcript.appendMessage({ kind: 'recall', role: 'system', text: p.text })
-          restoreStatusAfter(4000)
-
-          return
-        }
-
-        if (p.kind === 'compressing' || p.kind === 'compacting') {
-          sys(p.text)
-          turnController.clearStatusTimer()
-          patchUiState({ compacting: true })
-
-          return
-        }
-
-        if (p.kind === 'compacted') {
-          patchUiState({ compacting: false })
-        }
-
-        if (!p.kind || p.kind === 'status') {
-          return
-        }
-
-        if (turnController.lastStatusNote !== p.text) {
-          turnController.lastStatusNote = p.text
-          turnController.pushActivity(
-            p.text,
-            p.kind === 'error' ? 'error' : p.kind === 'warn' || p.kind === 'approval' ? 'warn' : 'info'
-          )
-        }
-
-        restoreStatusAfter(4000)
+      case 'status.update':
+        handleStatusUpdate(ev.payload)
 
         return
-      }
 
       case 'notification.show': {
         // Credits/usage notice from the gateway. Payload is snake_case on the
@@ -1959,6 +1979,7 @@ export function createGatewayEventHandler(ctx: GatewayEventHandlerContext): (ev:
           ringCompleteBell()
         }
 
+        writeHeldOutcomes(sys)
         setStatus('ready')
 
         noteCompletionWarning(ev.payload)

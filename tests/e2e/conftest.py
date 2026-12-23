@@ -41,7 +41,6 @@ if TYPE_CHECKING:  # runtime import lives in make_runner; see the module docstri
 # identity; drop the root conftest's seeded version so in-process lookups agree.
 _reset_version_info_cache()
 
-E2E_MESSAGE_SETTLE_DELAY = 0.3
 
 # Platform library mocks
 
