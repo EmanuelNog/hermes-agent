@@ -154,6 +154,23 @@ def _head_containing(git_cmd, cwd, commit: str, repository: str) -> tuple[str, b
     return None if status in ("behind", "diverged") else (head, status in ("ahead", "identical"))
 
 
+def _checkout_branch(git_cmd, cwd) -> str:
+    """The branch HEAD is on, or ``main`` when detached/absent/unreadable.
+
+    The ``main`` channel means "this checkout's branch": a fork parked on ``custom-main``
+    must update from origin/custom-main, never from upstream's own origin/main — which is
+    months behind and reads as a refused downgrade (br-63nd3). Official installs default
+    to ``stable``, so they never reach this path.
+    """
+    if git_cmd is None or cwd is None:
+        return "main"
+    result = _probe(git_cmd, cwd, "rev-parse", "--abbrev-ref", "HEAD")
+    if result is None or result.returncode != 0:
+        return "main"
+    name = (result.stdout or "").strip()
+    return name if name and name != "HEAD" else "main"
+
+
 def _resolve_source_target(channel: str, git_cmd=None, cwd=None, *, repository=None) -> SourceTarget:
     from hermes_cli.release_channels import validate_name
 
@@ -164,8 +181,11 @@ def _resolve_source_target(channel: str, git_cmd=None, cwd=None, *, repository=N
     if channel == "main":
         # main IS the git branch. No R2 record is read: none was ever published, and a
         # network that answers it with 403 instead of 404 (regional WAFs) must not stop
-        # an install from following the branch it is on.
-        return SourceTarget(channel, channel, repository, branch="main")
+        # an install from following the branch it is on. "The branch it is on" is the
+        # checked-out one, not literally a branch named main — a fork / custom branch
+        # checkout follows itself (br-63nd3).
+        return SourceTarget(channel, channel, repository,
+                            branch=_checkout_branch(git_cmd, cwd))
     resolved = _resolve_channel(channel, repository)
     terminal = resolved.terminal
     if terminal["repository"].lower() != repository.lower():
