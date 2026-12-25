@@ -55,3 +55,21 @@ def _normalize_failure_deliver(value: Any) -> Optional[str]:
     if isinstance(value, (list, tuple)):
         return ",".join(str(p).strip() for p in value if str(p).strip()) or None
     return _normalize_job_optional_text(value)
+
+
+def _normalize_owner_env(value: Any) -> Optional[str | list[str]]:
+    """Scheduler-level machine ownership: one non-empty HERMES_ENV token or a list of tokens.
+    Blank/empty/invalid declarations raise before storing; None leaves the job ungated."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        token = value.strip()
+        if not token:
+            raise ValueError("owner_env must be a non-empty HERMES_ENV token or list of tokens.")
+        return token
+    if isinstance(value, (list, tuple)):
+        tokens = [item.strip() for item in value if isinstance(item, str) and item.strip()]
+        if not tokens:
+            raise ValueError("owner_env must be a non-empty HERMES_ENV token or list of tokens.")
+        return tokens
+    raise ValueError("owner_env must be a non-empty HERMES_ENV token or list of tokens.")

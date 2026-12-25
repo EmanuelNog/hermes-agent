@@ -5,8 +5,69 @@ import hashlib
 import logging
 import os
 import secrets
+from typing import Any, Mapping, Optional
 
 logger = logging.getLogger(__name__)
+
+# --- machine ownership: the scheduler-level ``owner_env`` gate --------------------------------
+#
+# Wrapper scripts and agent prompts already gate their own side effects, but cron/jobs.json is
+# shared across hosts. A job may carry ``owner_env``: one HERMES_ENV token (or a list of tokens
+# for a per-host job) naming the machine(s) allowed to run it. The due scan skips + logs another
+# machine's occurrence before any script/prompt is dispatched (jobs.py). Unset/malformed host or
+# job declarations fail closed: a missing .env or typo must never silently run a foreign job.
+
+def owner_env_tokens(job: Mapping[str, Any]) -> Optional[tuple[str, ...]]:
+    """Allowed HERMES_ENV tokens for *job*: None = ungated, () = malformed/empty (fail closed)."""
+    if not isinstance(job, Mapping) or "owner_env" not in job:
+        return None
+    raw = job.get("owner_env")
+    if raw is None:
+        return None
+    if isinstance(raw, str):
+        token = raw.strip()
+        return (token,) if token else ()
+    if isinstance(raw, (list, tuple)):
+        return tuple(item.strip() for item in raw if isinstance(item, str) and item.strip())
+    return ()
+
+
+def scheduler_owner_env() -> str:
+    """This host's HERMES_ENV token for the scheduler gate ("" when unknown).
+
+    Process env first; else ``$HERMES_HOME/.env`` — the same profile-local source the cron
+    wrapper library self-sources. A gateway launched by systemd or the desktop does not export
+    HERMES_ENV into its process env, so reading only ``os.environ`` would fail closed for every
+    owner-gated job on a healthy machine.
+    """
+    value = os.environ.get("HERMES_ENV", "").strip()
+    if value:
+        return value
+    from pathlib import Path
+
+    from hermes_cli.profile_env import load_env_file
+    from hermes_constants import get_hermes_home
+
+    return str(load_env_file(Path(get_hermes_home()) / ".env").get("HERMES_ENV") or "").strip()
+
+
+def owner_env_refusal(job: Mapping[str, Any], current: Optional[str] = None) -> Optional[str]:
+    """Why *job* must not run on this host, or None when it may.
+
+    ``current`` overrides the resolved host HERMES_ENV for callers/tests; pass ``""`` to assert
+    the unset-host case. The returned string is the skip-log reason (tokens + mismatch named).
+    """
+    tokens = owner_env_tokens(job)
+    if tokens is None:
+        return None
+    if not tokens:
+        return f"owner_env is invalid or empty ({job.get('owner_env')!r}); refusing to run"
+    host = scheduler_owner_env() if current is None else str(current).strip()
+    if not host:
+        return f"owner_env {'/'.join(tokens)}, but HERMES_ENV is unset on this host; refusing to run"
+    if host in tokens:
+        return None
+    return f"owner_env {'/'.join(tokens)} does not match this host's HERMES_ENV={host}"
 
 # The ticker fires up to one tick after a slot; a spread never reaches into the catch-up window.
 _SPREAD_TICK_SLACK_SECONDS = 60

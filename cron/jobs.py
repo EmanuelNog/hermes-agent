@@ -39,7 +39,7 @@ from cron.jobs_tristate import normalize_catch_up as _normalize_catch_up, normal
 from cron.jobs_model_pin import _main_model_pin
 from cron.jobs_normalize import (
     _normalize_base_url, _normalize_context_from, _normalize_enabled_toolsets, _normalize_failure_deliver,
-    _normalize_job_optional_text, drop_default_mark_on_tool_edit,
+    _normalize_job_optional_text, _normalize_owner_env, drop_default_mark_on_tool_edit,
 )
 from cron import jobs_time
 from cron.scheduler_ownership import _claim_owner_is_dead
@@ -1734,6 +1734,7 @@ _CREATE_FIELD_NORMALIZERS: dict[str, Callable[[Any], Any]] = {
     "jitter_seconds": jobs_time.normalize_jitter_seconds,
     "catch_up": _normalize_catch_up,
     "wrap_response": normalize_wrap_response,
+    "owner_env": _normalize_owner_env,
 }
 _UPDATE_FIELD_NORMALIZERS: dict[str, Callable[[Any], Any]] = {
     # [] is an explicit zero-tool allowlist and must survive the update path as [] too (#82010).
@@ -1750,6 +1751,7 @@ _UPDATE_FIELD_NORMALIZERS: dict[str, Callable[[Any], Any]] = {
     "jitter_seconds": jobs_time.normalize_jitter_seconds,
     "catch_up": _normalize_catch_up,
     "wrap_response": normalize_wrap_response,
+    "owner_env": _normalize_owner_env,
 }
 
 
@@ -1809,6 +1811,7 @@ def create_job(
     _paused_draft: Optional[dict[str, str]] = None,
     approve: Optional[Callable[[dict[str, Any]], None]] = None,
     owner_plugin: Optional[str] = None,
+    owner_env: Optional[str | list[str]] = None,
 ) -> dict[str, Any]:
     """Create a new cron job and return the stored record.
 
@@ -1907,7 +1910,7 @@ def create_job(
         ("failure_deliver", f["failure_deliver"]), ("interpreter", f["interpreter"]),
         ("timezone", f["timezone"]), ("grace_minutes", f["grace_minutes"]),
         ("jitter_seconds", f["jitter_seconds"]), ("catch_up", f["catch_up"]), ("wrap_response", f["wrap_response"]),
-        ("paused_draft", _paused_draft), ("owner_plugin", owner_plugin),
+        ("paused_draft", _paused_draft), ("owner_plugin", owner_plugin), ("owner_env", f["owner_env"]),
     ):
         if value is not None:
             job[key] = value
@@ -3222,7 +3225,7 @@ def _evaluate_due_job(job: dict[str, Any], scan: _DueScan, run_claim_ttl: float)
     # into both fields, and any rewrite of next_run_at (edit, re-anchor, fire-claim advance) must
     # invalidate the marker. Do not "fix" this with _ensure_aware normalization.
     manual_run = job.get("manual_run_at") == next_run
-    from cron.occurrences import completed_occurrence, scheduled_instant, spread_holds
+    from cron.occurrences import completed_occurrence, owner_env_refusal, scheduled_instant, spread_holds
 
     if not manual_run and completed_occurrence(job, next_run):
         new_next = d.recompute_next() if recurring else None
@@ -3236,6 +3239,30 @@ def _evaluate_due_job(job: dict[str, Any], scan: _DueScan, run_claim_ttl: float)
         return False
     d.next_run_dt = _rearm_stale_error_recurring(d)
     if _instant_after(d.next_run_dt, now) or spread_holds(job, d.next_run_dt, now):
+        return False
+    # Scheduler-level machine ownership (owner_env, chk-j3si.176.18): a shared store names jobs
+    # owned by other hosts. Skip+log the due slot BEFORE any script/prompt dispatch and consume
+    # it so a foreign job cannot re-log every tick. A run-now trigger restores its saved slot
+    # instead of being consumed; a plain occurrence advances recurring / retires one-shot locally
+    # (never deleting the shared definition).
+    if refusal := owner_env_refusal(job):
+        logger.warning("Job '%s' (%s): skipped — %s", d.label, job.get("id"), refusal)
+        restored = None
+        if manual_run:
+            restored = job.get(extra_fire.RESTORE_KEY)
+            raw = scan.find(job["id"])
+            for key in ("manual_run_at", extra_fire.RESTORE_KEY, "manual_run_prompt"):
+                job.pop(key, None)
+                if raw is not None:
+                    raw.pop(key, None)
+            scan.needs_save = True
+        next_after = restored if restored is not None else (d.recompute_next() if recurring else None)
+        if next_after is not None:
+            job["next_run_at"] = next_after
+            scan.persist(job["id"], next_run_at=next_after)
+        else:
+            job["state"], job["next_run_at"] = "completed", None
+            scan.persist(job["id"], state="completed", next_run_at=None)
         return False
 
     # Only the dispatch snapshot carries this field; never infer it from a later stamp.
