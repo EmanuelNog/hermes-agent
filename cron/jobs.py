@@ -2840,6 +2840,7 @@ def _machine_id() -> str:
 def claim_job_for_fire(
     job_id: str, *, claim_ttl_seconds: int = FIRE_CLAIM_TTL_SECONDS, force: bool = False,
     manual: bool = False, return_job: bool = False, occurrence: Optional[str] = None,
+    execution_id: Optional[str] = None,
 ) -> bool | dict[str, Any]:
     """Atomically claim a job for one external 'fire' (multi-machine at-most-once); True iff THIS
     caller won (``CronScheduler.fire_due``: exactly one of N replicas runs a job). Under the
@@ -2888,6 +2889,17 @@ def claim_job_for_fire(
                 and datetime.fromisoformat(instant) - now >= timedelta(seconds=FIRE_CLAIM_SKEW_SECONDS)):
             instant = None
         if not manual_fire and redelivered_occurrence_taken(job, occurrence, instant):
+            return False
+        # Concurrent fires: a live attempt that already owns this job (even one whose
+        # fire_claim was cleared or expired) must not be raced by a second run — the
+        # runner would only take over the claim and discard the first result. The
+        # caller's own attempt row (``execution_id``) is excluded.
+        from cron.executions import occurrence_in_flight
+        if occurrence_in_flight(job["id"], exclude_execution_id=execution_id):
+            logger.warning(
+                "Job '%s' (%s): fire claim refused — another live execution of this "
+                "job is in flight (claim %s)",
+                job.get("name", job_id), job_id, job.get("fire_claim"))
             return False
         if instant and completed_occurrence(job, instant):
             if job.get("schedule", {}).get("kind") in {"cron", "interval"}:

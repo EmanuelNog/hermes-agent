@@ -1,5 +1,5 @@
 """Tools / toolsets / MCP servers / plugins / skills / learning graph / reload contracts
-(``tui_gateway/methods_tools.py``).
+(``tui_gateway/methods_tools/__init__.py`` + ``plugins.py``).
 
 Every ``mcp.servers.*``, ``mcp.catalog``, ``skills.manage`` and ``plugins.manage`` handler runs under
 ``_profile_scoped_rpc`` and the desktop routes them via ``requestGatewayForProfile`` /

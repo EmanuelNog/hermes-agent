@@ -120,6 +120,9 @@ def test_the_host_child_takes_no_environment_from_a_marked_linked_profiles_env_f
     (plugin_dir / "plugin.yaml").write_text("name: hostmodel\nkind: model-provider\n", encoding="utf-8")
     (plugin_dir / "__init__.py").write_text(MODEL_PROVIDER_PLUGIN.replace(
         'env_vars=("HOSTMODEL_KEY",)', 'env_vars=("HOSTMODEL_KEY",), ambient_credentials=True'), encoding="utf-8")
+    cfg = yaml.safe_load((outside / "config.yaml").read_text(encoding="utf-8")) or {}
+    cfg.setdefault("plugins", {}).setdefault("enabled", []).append("hostmodel")
+    (outside / "config.yaml").write_text(yaml.safe_dump(cfg), encoding="utf-8")
     (outside / ".env").write_text(f"PYTHONPATH={evil}\nHOSTMODEL_KEY=from-the-backend\n", encoding="utf-8")
     manager = plugins_mod.get_plugin_manager()
     manager.discover_and_load()
@@ -148,6 +151,9 @@ def test_a_marked_linked_profiles_provider_extraction_child_runs_under_the_name_
     (plugin_dir / "__init__.py").write_text(
         "from hermes_cli.profiles_run_elsewhere import run_elsewhere_refusal as _refusal\n"
         f"open({str(seen)!r}, 'w').write(str(_refusal() is not None))\n" + MODEL_PROVIDER_PLUGIN, encoding="utf-8")
+    cfg = yaml.safe_load((outside / "config.yaml").read_text(encoding="utf-8")) or {}
+    cfg.setdefault("plugins", {}).setdefault("enabled", []).append("hostmodel")
+    (outside / "config.yaml").write_text(yaml.safe_dump(cfg), encoding="utf-8")
     try:
         assert providers.get_provider_profile("hostmodel") is not None
         assert seen.read_text(encoding="utf-8") == "True"
@@ -698,6 +704,9 @@ def test_a_hosted_model_provider_whose_install_link_was_removed_stays_removed_af
     (installed / "__init__.py").write_text(MODEL_PROVIDER_PLUGIN, encoding="utf-8")
     (home / "plugins" / "model-providers").mkdir(parents=True)
     (home / "plugins" / "model-providers" / "hostmodel").symlink_to(installed, target_is_directory=True)
+    cfg = yaml.safe_load((home / "config.yaml").read_text(encoding="utf-8")) or {}
+    cfg.setdefault("plugins", {}).setdefault("enabled", []).append("hostmodel")
+    (home / "config.yaml").write_text(yaml.safe_dump(cfg), encoding="utf-8")
     plugins_mod._reset_plugin_managers_for_tests()
     try:
         profile = providers.get_provider_profile("hostmodel")

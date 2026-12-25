@@ -473,7 +473,47 @@ def test_doctor_loads_a_model_provider_plugin_from_its_category(tmp_path: Path) 
     assert providers._REGISTRY == registry_before
 
 
-def test_doctor_ci_reports_a_declared_extra_whose_dependency_is_missing(tmp_path: Path, monkeypatch, capsys) -> None:
+def test_doctor_sees_bundled_model_provider_when_plugin_extends_it(tmp_path: Path, monkeypatch) -> None:
+    """245: a provider plugin such as opencode-extras registers extended profiles only when the
+    bundled base provider is registered first; doctor loads bundled providers before the staged
+    plugin, matching a fresh process, and restores the live registry afterwards."""
+    import providers
+    from hermes_cli.plugin_dev import doctor_plugin
+
+    bundled = tmp_path / "bundled"
+    base = bundled / "model-providers" / "baseprov"
+    base.mkdir(parents=True)
+    (base / "plugin.yaml").write_text("name: baseprov\nkind: model-provider\nversion: 1.0.0\n", encoding="utf-8")
+    (base / "__init__.py").write_text(
+        "from providers import register_provider\n"
+        "from providers.base import ProviderProfile\n"
+        "register_provider(ProviderProfile(name='baseprov', base_url='https://base.example/v1'))\n",
+        encoding="utf-8")
+    monkeypatch.setattr("hermes_cli.plugins.get_bundled_plugins_dir", lambda: bundled)
+
+    ext = tmp_path / "extprov"
+    ext.mkdir()
+    (ext / "plugin.yaml").write_text("name: extprov\nkind: model-provider\nversion: 1.0.0\n", encoding="utf-8")
+    (ext / "__init__.py").write_text(
+        "from providers import get_provider_profile, register_provider\n"
+        "from providers.base import ProviderProfile\n"
+        "assert get_provider_profile('baseprov') is not None\n"
+        "register_provider(ProviderProfile(name='baseprov-ext', base_url='https://ext.example/v1'))\n",
+        encoding="utf-8")
+    before_registry = dict(providers._REGISTRY)
+    before_bundled = dict(providers._BUNDLED)
+    before_bundled_dir = providers._BUNDLED_PLUGINS_DIR
+
+    report = doctor_plugin(ext)
+
+    assert report.ok, report.format_text()
+    assert report.registered_providers == ("baseprov-ext",)
+    assert providers._REGISTRY == before_registry
+    assert providers._BUNDLED == before_bundled
+    assert providers._BUNDLED_PLUGINS_DIR == before_bundled_dir
+
+
+def test_doctor_ci_reports_a_declared_extra_whose_dependency_is_missing(tmp_path, monkeypatch, capsys) -> None:
     """``core[http2]`` with ``core`` installed but the extra's ``h2`` absent fails the plugin's
     imports just the same: doctor must not pass it."""
     from hermes_cli.plugins_cmd import cmd_plugin_doctor

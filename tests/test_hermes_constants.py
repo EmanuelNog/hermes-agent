@@ -608,6 +608,41 @@ class TestSecureParentDir:
 
         assert (home.stat().st_mode & 0o777) == 0o700
 
+    def test_hermes_home_without_declaration_is_not_tightened(self, tmp_path, monkeypatch):
+        """An env-less Hermes process must not tighten a home whose mode it was never told.
+
+        Regression test for the pc1 home-mode flap. ``_declared_home_mode()`` reads only
+        ``os.environ``, so a Hermes process spawned without ``HERMES_HOME_MODE`` (env -i, a
+        bare cron / ssh / systemd-run unit) fell through to the unconditional ``0700`` and
+        demoted the operator's declared ``0750`` home. The credential file is still 0600 by
+        its caller; with no declaration at all secure_parent_dir must leave the home alone.
+        A credential SUBdirectory is still hardened, because only the home itself carries
+        the operator's declaration.
+        """
+        home = tmp_path / "hermes-home"
+        home.mkdir()
+        os.chmod(home, 0o750)
+        target = home / "auth.json"
+        target.touch()
+        sub = home / "mcp_auth"
+        sub.mkdir()
+        os.chmod(sub, 0o755)
+        sub_target = sub / "tokens.json"
+        sub_target.touch()
+        monkeypatch.setenv("HERMES_HOME", str(home))
+        monkeypatch.delenv("HERMES_HOME_MODE", raising=False)
+        monkeypatch.delenv("HERMES_MANAGED", raising=False)
+
+        secure_parent_dir(target)
+        secure_parent_dir(sub_target)
+
+        assert (home.stat().st_mode & 0o777) == 0o750, (
+            "an undeclared mode must not demote the Hermes home"
+        )
+        assert (sub.stat().st_mode & 0o777) == 0o700, (
+            "a credential subdirectory of the home must still be owner-only"
+        )
+
     def test_credential_subdir_of_the_home_still_hardened(self, tmp_path, monkeypatch):
         """Only the home itself follows the declaration; a credential SUBdirectory keeps 0700."""
         home = tmp_path / "hermes-home"

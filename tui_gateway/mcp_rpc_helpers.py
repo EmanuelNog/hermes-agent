@@ -1,7 +1,7 @@
 """Shared helpers for the per-profile MCP lifecycle RPCs (mcp.servers.*).
 
 Published onto ``tui_gateway.server`` as ``_mcp_summarize_server`` so the rebound handler
-bodies in methods_tools resolve it.
+(``tui_gateway/methods_tools/__init__.py`` and the topic modules beside it).
 """
 
 from __future__ import annotations

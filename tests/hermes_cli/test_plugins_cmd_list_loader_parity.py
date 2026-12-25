@@ -364,13 +364,15 @@ def test_legacy_activation_name_belongs_to_working_plugin(plugin_home, capsys, l
 
 @pytest.mark.parametrize("mixed", [False, True])
 def test_provider_status_across_views(plugin_home, monkeypatch, capsys, mixed):
-    """Existing list and show semantics differ for implicit activation."""
+    """245: a user model-provider is enabled across list/show/loader exactly when plugins.enabled
+    names it; an explicit disable wins; memory.provider still activates its category provider."""
     home, project, _ = plugin_home
     _write_plugin(home / "plugins", "store", "name: model\nkind: model-provider\n")
     _write_plugin(home / "plugins", "memory-one", "name: memory-one\nkind: exclusive\n")
     _write_plugin(home / "plugins", "parked", "name: parked\nkind: model-provider\n")
-    (home / "config.yaml").write_text(
-        "memory:\n  provider: memory-one\nplugins:\n  enabled: [pip-model]\n  disabled: [parked]\n")
+    config_text = ("memory:\n  provider: memory-one\nplugins:\n"
+                   "  enabled: [pip-model, model]\n  disabled: [parked]\n")
+    (home / "config.yaml").write_text(config_text)
     pip = types.SimpleNamespace(name="pip-model", version="1", description="", path="sample:register",
                                 kind="model-provider")
     monkeypatch.setattr(plugin_loader, "discover_entrypoint_manifests", lambda: [pip])
@@ -384,8 +386,13 @@ def test_provider_status_across_views(plugin_home, monkeypatch, capsys, mixed):
     assert {row["name"] for row in json.loads(capsys.readouterr().out)} == set(expected) - {"parked"}
     for name, listed in expected.items():
         plugins_cmd.cmd_show(name)
-        status = "not enabled" if name in {"memory-one", "model"} else listed
-        assert f"Status: {status}" in capsys.readouterr().out
+        assert f"Status: {listed}" in capsys.readouterr().out
+
+    # Removing the provider from plugins.enabled flips list and show to "not enabled" together.
+    (home / "config.yaml").write_text(config_text.replace("[pip-model, model]", "[pip-model]"))
+    assert _listed(capsys)["model"]["status"] == "not enabled"
+    plugins_cmd.cmd_show("model")
+    assert "Status: not enabled" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("field", ["name", "description"])

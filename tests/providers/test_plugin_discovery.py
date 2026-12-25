@@ -98,6 +98,9 @@ def test_user_plugin_overrides_bundled(tmp_path, monkeypatch):
         "version: 0.0.1\n"
         "description: Test user override\n"
     )
+    # 245: a user model-provider is opt-in through plugins.enabled.
+    (hermes_home / "config.yaml").write_text(
+        "plugins:\n  enabled: [gmi-user-override]\n", encoding="utf-8")
 
     _clear_provider_caches()
     from providers import get_provider_profile

@@ -1,4 +1,4 @@
-"""Tests: skills.manage install path (tui_gateway/methods_tools.py::_skills_install).
+"""Tests: skills.manage install path (tui_gateway/methods_tools/__init__.py::_skills_install).
 
 The RPC runs `do_install(skip_confirm=True)` with a sink console. Contracts:
 - a successful install answers `installed: true`;

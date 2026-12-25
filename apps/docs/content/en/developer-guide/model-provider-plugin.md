@@ -22,8 +22,8 @@ Model provider plugins are the third kind of **provider plugin**. The others are
 `providers/__init__.py._discover_providers()` runs lazily the first time any code calls `get_provider_profile()` or `list_providers()`. Discovery order:
 
 1. **Bundled plugins** — `<repo>/plugins/model-providers/<name>/` — ship with Hermes
-2. **User plugins** — `$HERMES_HOME/plugins/model-providers/<name>/` — drop in a directory; a running process picks it up on its next provider lookup (no restart)
-3. **Installed plugins** — `$HERMES_HOME/plugins/<name>/` (where `hermes plugins install owner/repo` clones) — imported only when `plugin.yaml` declares `kind: model-provider`; every other kind there belongs to the general PluginManager. `model-providers` is the folder from step 2, so `hermes plugins install` refuses a plugin whose own name is `model-providers` (in any letter case), except a re-install of an existing install of that name from its recorded source
+2. **User plugins** — `$HERMES_HOME/plugins/model-providers/<name>/` — opt-in through `plugins.enabled` (and not `plugins.disabled`) like every user plugin; a running process picks it up on its next provider lookup after the config edit (no restart)
+3. **Installed plugins** — `$HERMES_HOME/plugins/<name>/` (where `hermes plugins install owner/repo` clones) — `plugins.enabled` must name it and `plugin.yaml` must declare `kind: model-provider`; a provider companion package of an enabled plugin loads with its parent. Every other kind belongs to the general PluginManager. `model-providers` is the folder from step 2, so `hermes plugins install` refuses a plugin whose own name is `model-providers` (in any letter case), except a re-install of an existing install of that name from its recorded source
 4. **Legacy single-file** — `<repo>/providers/<name>.py` — back-compat for out-of-tree editable installs
 
 Steps 2 and 3 are **per agent home**: one process that serves several agents (the multiplex gateway a local Desktop attaches to, a `hermes serve` backend) resolves the plugins of whichever agent's `$HERMES_HOME` is bound at lookup time, and a plugin installed in one agent is not visible from another. Install the plugin in every agent that should use it (`hermes -p <profile> plugins install ...`).
@@ -799,6 +799,7 @@ write `$HERMES_HOME/plugins/model-providers/my-provider/__init__.py` (an agent u
 
 ```bash
 export HERMES_HOME=$HOME/hermes-plugin-test
+hermes plugins enable my-provider
 ```
 
 Keep that directory out of `~/.hermes/cache/scratch` and other temp directories that are
@@ -825,7 +826,7 @@ hermes -z "hello" --provider my-provider -m some-model
 
 ## General PluginManager integration
 
-The general `PluginManager` (the thing `hermes plugins` operates on) **sees** model-provider plugins but does not import them — `providers/__init__.py` owns their lifecycle. The manager records the manifest for introspection and categorizes by `kind: model-provider`. When you drop an unlabeled user plugin into `$HERMES_HOME/plugins/` that happens to call `register_provider` with a `ProviderProfile`, the manager auto-coerces it to `kind: model-provider` via a source-text heuristic — so the plugin still routes correctly even without `plugin.yaml`.
+The general `PluginManager` (the thing `hermes plugins` operates on) **sees** model-provider plugins but does not import them — `providers/__init__.py` owns their lifecycle. The manager records the manifest for introspection and categorizes by `kind: model-provider`. Provider discovery imports a flat user provider only when its `plugin.yaml` declares exact `kind: model-provider` (or under `plugins/model-providers/`), and only when `plugins.enabled` names it (and `plugins.disabled` does not) — the same truth shown by list/show/doctor.
 
 ## Distribute via pip
 

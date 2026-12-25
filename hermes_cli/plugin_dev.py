@@ -88,6 +88,8 @@ def _doctor_runtime(plugin_path: Path):
     HERMES_HOME with outbound socket connects blocked.
     """
     _refuse_to_run(plugin_path)
+    from hermes_cli.plugins import get_bundled_plugins_dir
+    bundled_providers_dir = get_bundled_plugins_dir() / "model-providers"
     stack = ExitStack()
     try:
         # The temp dir enters the stack FIRST so any failure below (ENOSPC / KeyboardInterrupt in
@@ -139,7 +141,7 @@ def _doctor_runtime(plugin_path: Path):
                 f"Expected one plugin manifest, discovered {len(manifests)} under {staging_root}")
         manifest = manifests[0]
         if manifest.kind == "model-provider":
-            with _load_model_provider(staged, manifest) as registered:
+            with _load_model_provider(staged, manifest, bundled_providers_dir=bundled_providers_dir) as registered:
                 yield SimpleNamespace(manifest=manifest, manager=manager, registered_tools=(),
                                       registered_hooks=(), registered_providers=registered)
             return
@@ -195,19 +197,33 @@ def _is_plugin_module(name: str) -> bool:
 
 
 @contextmanager
-def _load_model_provider(plugin_dir: Path, manifest):
+def _load_model_provider(plugin_dir: Path, manifest, *, bundled_providers_dir: Path | None = None):
     """Doctor path for ``kind: model-provider``: those register a ProviderProfile at import through
     providers/ discovery (PluginManager skips the kind), so demanding ``register(ctx)`` would fail
-    every valid provider plugin. Registry additions are undone on exit."""
+    every valid provider plugin. Registry additions are undone on exit.
+
+    The bundled provider profiles are loaded first into the isolated registry, matching the runtime
+    conditions a fresh Hermes process sees: a plugin that hooks ``register_provider`` and adds
+    profiles for an existing bundled provider (e.g. opencode-go-2/3) then registers them here too.
+    """
     import providers
 
     # The live install may already have imported this very plugin (same directory name) during
     # startup discovery; import the copy fresh and put the live module/profiles back afterwards.
     module_name = providers._user_module_name(plugin_dir.name, "")
     prior_module = sys.modules.pop(module_name, None)
-    before = dict(providers._REGISTRY)
+    modules_before = set(sys.modules)
+    before_registry = dict(providers._REGISTRY)
+    before_sources = dict(providers._SOURCES)
     before_aliases = dict(providers._ALIASES)
+    before_bundled = dict(providers._BUNDLED)
+    before_cache = providers._PROVIDER_LIST_CACHE
+    before_bundled_dir = providers._BUNDLED_PLUGINS_DIR
     try:
+        if bundled_providers_dir is not None and bundled_providers_dir.is_dir():
+            providers._BUNDLED_PLUGINS_DIR = bundled_providers_dir
+            providers._discover_bundled_providers()
+        before = dict(providers._REGISTRY)
         providers._import_plugin_dir(plugin_dir, "user")
         registered = tuple(sorted(
             name for name, profile in providers._REGISTRY.items() if before.get(name) is not profile))
@@ -216,14 +232,23 @@ def _load_model_provider(plugin_dir: Path, manifest):
                 "model-provider plugin registered no ProviderProfile at import (see the warning above)")
         yield registered
     finally:
-        for name in [n for n, p in providers._REGISTRY.items() if before.get(n) is not p]:
-            providers._REGISTRY.pop(name)
-            providers._SOURCES.pop(name, None)
-        providers._REGISTRY.update(before)
+        providers._BUNDLED_PLUGINS_DIR = before_bundled_dir
+        providers._REGISTRY.clear()
+        providers._REGISTRY.update(before_registry)
+        providers._SOURCES.clear()
+        providers._SOURCES.update(before_sources)
         providers._ALIASES.clear()
         providers._ALIASES.update(before_aliases)
-        providers._PROVIDER_LIST_CACHE = None
-        sys.modules.pop(module_name, None)
+        providers._BUNDLED.clear()
+        providers._BUNDLED.update(before_bundled)
+        providers._PROVIDER_LIST_CACHE = before_cache
+        for name in list(sys.modules):
+            if name in modules_before:
+                continue
+            if (name == "plugins.model_providers" or name.startswith("plugins.model_providers.")
+                    or name == module_name or name.startswith(module_name + ".")
+                    or name.startswith("_hermes_user_provider_")):
+                sys.modules.pop(name, None)
         if prior_module is not None:
             sys.modules[module_name] = prior_module
 

@@ -657,6 +657,7 @@ def _scan_home_layer(layer: _HomeLayer, key: str) -> None:
     _SCANNING_HOME.depth = getattr(_SCANNING_HOME, "depth", 0) + 1
     live: dict[str, Path] = {}
     incomplete: dict[str, Path] = {}
+    layer.gates = _plugin_lists()
     try:
         user_dir = _user_plugins_dir()
         if user_dir is not None:
@@ -672,7 +673,8 @@ def _scan_home_layer(layer: _HomeLayer, key: str) -> None:
                     _scan_package(layer, child, child.name, key, live, incomplete)
                     continue
                 for companion in _companion_packages(layer, child):
-                    _scan_package(layer, companion, f"{child.name}/{companion.name}", key, live, incomplete)
+                    _scan_package(layer, companion, f"{child.name}/{companion.name}", key, live, incomplete,
+                                  gate_enabled=False)
         # A half-written update is no removal: like a failed import, the previous version keeps serving.
         kept = {base for base, path in incomplete.items() if _same_package(layer.packages.get(base), path)}
         for base_name in layer.packages.keys() - live.keys() - kept:
@@ -684,10 +686,15 @@ def _scan_home_layer(layer: _HomeLayer, key: str) -> None:
 
 
 def _scan_package(layer: _HomeLayer, plugin_dir: Path, label: str, home_key: str, live: dict[str, Path],
-                  incomplete: dict[str, Path]) -> None:
+                  incomplete: dict[str, Path], *, gate_enabled: bool = True) -> None:
     """Load one ``$HERMES_HOME`` provider package under its *label* and record it in *live* when it may serve, or in
     *incomplete* when its code is missing. ``plugins/`` and ``plugins/model-providers/`` can both hold the label:
-    the directory it was last loaded from is the one whose missing code counts."""
+    the directory it was last loaded from is the one whose missing code counts. *gate_enabled* is False for a
+    companion package of an enabled general plugin (the parent's ``gate_manifest`` already decided it)."""
+    if gate_enabled and not _plugin_allowed(plugin_dir):
+        layer.errors.pop(plugin_dir.name, None)  # not enabled is not a failed import
+        return
+
     from providers.plugin_reload import tree_fingerprint
 
     loaded = _import_plugin_dir(plugin_dir, "user", home_key=home_key, label=label)
@@ -750,9 +757,20 @@ def _has_manifest(plugin_dir: Path) -> bool:
     return any((plugin_dir / name).is_file() for name in ("plugin.yaml", "plugin.yml"))
 
 
+def _plugin_identity_names(plugin_dir: Path) -> set[str]:
+    """Names a ``plugins.enabled`` / ``plugins.disabled`` entry can use for this provider dir.
+
+    Mirrors ``gate_manifest``: the manifest name, the dir, and ``model-providers/<dir>``.
+    """
+    names = {plugin_dir.name, f"model-providers/{plugin_dir.name}"}
+    manifest_name = _manifest_field(plugin_dir, "name")
+    if manifest_name:
+        names.add(manifest_name)
+    return names
+
+
 def _plugin_disabled(plugin_dir: Path) -> bool:
-    """Whether ``plugins.disabled`` names this plugin, so its import-time code never runs (#137671).
-    Names mirror ``gate_manifest``: the manifest name, the dir, and ``model-providers/<dir>``."""
+    """Whether ``plugins.disabled`` names this plugin, so its import-time code never runs (#137671)."""
     from hermes_cli.plugins import _get_disabled_plugins
 
     disabled = _get_disabled_plugins()
@@ -761,8 +779,22 @@ def _plugin_disabled(plugin_dir: Path) -> bool:
         layer.gates = _plugin_lists()
     if not disabled:
         return False
-    names = {plugin_dir.name, f"model-providers/{plugin_dir.name}", _manifest_field(plugin_dir, "name")}
-    return bool(names & disabled)
+    return bool(_plugin_identity_names(plugin_dir) & set(disabled))
+
+
+def _plugin_allowed(plugin_dir: Path) -> bool:
+    """Whether a ``$HERMES_HOME`` model-provider plugin is enabled by config (245, single truth).
+
+    User model-provider plugins are opt-in through ``plugins.enabled`` exactly like every other
+    user plugin (entry-point provider plugins already are), and ``plugins.disabled`` always wins.
+    """
+    from hermes_cli.plugin_identity import plugin_listed
+
+    disabled, enabled = _plugin_lists()
+    names = _plugin_identity_names(plugin_dir)
+    if plugin_listed(names, disabled):
+        return False
+    return plugin_listed(names, enabled)
 
 
 def _plugin_recalled(plugin_dir: Path) -> bool:

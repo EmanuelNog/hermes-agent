@@ -108,7 +108,7 @@ def test_failed_dependency_preparation_launches_the_previous_build(tui_source, m
         main_tui_launch._make_tui_argv(root / "ui-tui", tui_dev=False)
     _touch_tui_entry(root / "ui-tui")
     notices = []
-    argv, cwd = main_tui_launch._make_tui_argv(root / "ui-tui", tui_dev=False, notices=notices)
+    argv, _cwd = main_tui_launch._make_tui_argv(root / "ui-tui", tui_dev=False, notices=notices)
     assert argv[-1] == str(root / "ui-tui/dist/entry.js")
     assert subprocess.run(argv, cwd=cwd, check=True, capture_output=True, text=True).stdout.strip() == "tui"
     assert "previous TUI build was started" in capsys.readouterr().err
@@ -137,6 +137,58 @@ def test_fallback_names_a_refusal_that_printed_nothing(tui_source, monkeypatch, 
     main_tui_launch._make_tui_argv(root / "ui-tui", tui_dev=False)
     assert "lazy installs are disabled" in capsys.readouterr().err
     assert "lazy installs are disabled" in caplog.text
+
+
+@pytest.mark.platforms("posix")
+def test_fallback_notice_names_a_corrupt_tree_instead_of_the_registry(tui_source, monkeypatch, capsys):
+    """A corrupt node_modules/pnpm store is not a registry outage: the notice must say so,
+    print the child's own last error line, and point at the local tree/store."""
+    from hermes_cli import source_build
+
+    root, _ = tui_source
+    _touch_tui_entry(root / "ui-tui")
+    detail = ("ERR_PNPM_CMD_SHIM_PARSE_MANIFEST: Failed to parse package manifest at "
+              "node_modules/oxfmt/package.json: EOF while parsing a value at line 1 column 0")
+
+    def fail(*args, **kwargs):
+        raise subprocess.CalledProcessError(1, ["node", "scripts/build/node-deps.mjs"],
+                                            output="Progress: resolved 1, reused 0\n" + detail)
+
+    monkeypatch.setattr(source_build, "source_build_env", dict)
+    monkeypatch.setattr(source_build, "prepare_launch_dependencies", fail)
+    notices = []
+    argv, _cwd = main_tui_launch._make_tui_argv(root / "ui-tui", tui_dev=False, notices=notices)
+    assert argv[-1] == str(root / "ui-tui/dist/entry.js")
+    err = capsys.readouterr().err
+    assert "ERR_PNPM_CMD_SHIM_PARSE_MANIFEST" in err, "the actual last error line must be shown"
+    assert "node_modules" in err and "pnpm store" in err
+    assert "once the package registry is reachable" not in err, "registry advice is for network errors"
+    assert len(notices) == 1 and "node_modules" in notices[0] and "hermes update" in notices[0]
+    assert _events(root) == []
+
+
+@pytest.mark.platforms("posix")
+def test_fallback_notice_for_a_network_failure_keeps_the_registry_advice(tui_source, monkeypatch, capsys):
+    """Only a real DNS/transport failure keeps the 'wait for the registry' wording."""
+    from hermes_cli import source_build
+
+    root, _ = tui_source
+    _touch_tui_entry(root / "ui-tui")
+    detail = "ERR_PNPM_META_FETCH_FAIL GET https://registry.npmjs.org/react: getaddrinfo EAI_AGAIN registry.npmjs.org"
+
+    def fail(*args, **kwargs):
+        raise subprocess.CalledProcessError(1, ["node", "scripts/build/node-deps.mjs"], output=detail)
+
+    monkeypatch.setattr(source_build, "source_build_env", dict)
+    monkeypatch.setattr(source_build, "prepare_launch_dependencies", fail)
+    notices = []
+    main_tui_launch._make_tui_argv(root / "ui-tui", tui_dev=False, notices=notices)
+    err = capsys.readouterr().err
+    assert "once the package registry is reachable" in err
+    assert "local node_modules tree" not in err, "a network error must not blame the local tree"
+    assert "ERR_PNPM_META_FETCH_FAIL" in err
+    assert len(notices) == 1 and "hermes update" in notices[0]
+    assert _events(root) == []
 
 
 # The TUI's first write (ui-tui/src/entry.tsx): clear the screen and the scrollback.

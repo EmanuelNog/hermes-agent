@@ -396,24 +396,30 @@ def _model_provider_manifest_name(plugin_dir: Path, *, nested: bool = False) -> 
     return str(manifest.get("name") or plugin_dir.name)
 
 
-def _model_provider_disabled(plugin_dir: Path, key: str, manifest_name: str, config: dict[str, Any]) -> bool:
-    """Whether ``plugins.disabled`` names this model-provider plugin (union of ``plugin_identity`` and
-    ``providers._plugin_disabled`` spellings)."""
+def _model_provider_inactive(plugin_dir: Path, key: str, manifest_name: str, config: dict[str, Any]) -> bool:
+    """Whether the config lists leave this model-provider plugin off (245, single truth).
+
+    A user model-provider plugin is active only when ``plugins.enabled`` names it and
+    ``plugins.disabled`` does not (union of ``plugin_identity`` and ``providers`` spellings).
+    """
     from hermes_cli.plugin_identity import plugin_identity, plugin_listed
 
-    disabled = (config.get("plugins") or {}).get("disabled") or []
-    if not disabled:
-        return False
+    plugins = config.get("plugins") if isinstance(config.get("plugins"), dict) else {}
+    disabled = plugins.get("disabled") or []
+    enabled = plugins.get("enabled")
     names = plugin_identity(key, manifest_name) | {plugin_dir.name, f"model-providers/{plugin_dir.name}"}
-    return plugin_listed(names, disabled)
+    if plugin_listed(names, disabled):
+        return True
+    return not plugin_listed(names, enabled)
 
 
 def _model_providers_from_home(home: Path, config: dict[str, Any], *, installing: Path | None = None,
                                staged: Path | None = None) -> list[tuple[str, Path]]:
-    """Default-on user ``kind: model-provider`` plugins under *home*, matching ``providers._scan_home_layer``
+    """Enabled user ``kind: model-provider`` plugins under *home*, matching ``providers._scan_home_layer``
     and ``plugins_cmd._default_on``: ``plugins/model-providers/<name>/`` and flat ``plugins/<name>/`` dirs
-    that declare ``kind: model-provider`` and are not parked in ``plugins.disabled``. With *staged*, the
-    *installing* dir is judged on the staged manifest it is about to receive."""
+    that declare ``kind: model-provider``, are named by ``plugins.enabled`` and are not parked in
+    ``plugins.disabled``. With *staged*, the *installing* dir is judged on the staged manifest it is
+    about to receive."""
     plugins_dir = home / "plugins"
     replaced = installing.resolve() if installing is not None and staged is not None else None
     found: list[tuple[str, Path]] = []
@@ -439,14 +445,15 @@ def _model_providers_from_home(home: Path, config: dict[str, Any], *, installing
             if manifest_name is None:
                 continue
             key = f"model-providers/{child.name}" if nested else manifest_name
-            if not _model_provider_disabled(child, key, manifest_name, config):
+            if not _model_provider_inactive(child, key, manifest_name, config):
                 found.append((key, child))
     return found
 
 
 def is_active_model_provider_dir(source_dir: Path, target_dir: Path) -> bool:
-    """Whether *source_dir* staged for *target_dir* will be active as a default-on model-provider plugin
-    upon publication (declares ``kind: model-provider`` in a user provider slot and is not disabled)."""
+    """Whether *source_dir* staged for *target_dir* will be active as an enabled model-provider plugin
+    upon publication (declares ``kind: model-provider`` in a user provider slot, is named by
+    ``plugins.enabled`` and is not disabled)."""
     if target_dir.name.startswith(("_", ".")):
         return False
     parent = target_dir.parent
@@ -462,7 +469,7 @@ def is_active_model_provider_dir(source_dir: Path, target_dir: Path) -> bool:
         return False
     config = read_home_selection(home) or {}
     key = f"model-providers/{target_dir.name}" if nested else manifest_name
-    return not _model_provider_disabled(target_dir, key, manifest_name, config)
+    return not _model_provider_inactive(target_dir, key, manifest_name, config)
 
 
 def _provider_from_config(home: Path, config: dict[str, Any], *, installing: Path | None = None) -> Optional[str]:

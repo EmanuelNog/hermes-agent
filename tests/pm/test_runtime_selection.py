@@ -278,3 +278,94 @@ def test_invalid_selected_environment_never_silently_falls_back(tmp_path, monkey
     }))
     with pytest.raises(RuntimeError, match="environment"):
         runtime_paths.selected_venv(root)
+
+
+def _relaunch_fixture(tmp_path, monkeypatch):
+    """A checkout with a base .venv and a recorded PM generation, plus a bare store python."""
+    import pm
+    from hermes_cli import _launchers, venv_sync
+    from pm import environments as runtime_paths
+
+    home = tmp_path / "home"
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    monkeypatch.delenv("HERMES_DISABLE_LAZY_INSTALLS", raising=False)
+    home.mkdir(parents=True)
+    (home / "config.yaml").write_text("model: test\n", encoding="utf-8")
+    root = tmp_path / "repo"
+    (root / ".git").mkdir(parents=True)
+    (root / "pyproject.toml").write_text("[project]\nname = 'example'\n", encoding="utf-8")
+    (root / "install-stamp.json").write_text('{"updateMechanism": "self"}', encoding="utf-8")
+    base_venv = root / ".venv"
+    base_python = base_venv / "bin" / "python"
+    base_python.parent.mkdir(parents=True)
+    base_python.write_text("#!/bin/sh\n", encoding="utf-8")
+
+    state = runtime_paths.install_state_dir(root)
+    generation = state / "environments" / "g1" / "venv"
+    gen_python = runtime_paths.venv_python(generation)
+    gen_python.parent.mkdir(parents=True)
+    gen_python.write_text("#!/bin/sh\n", encoding="utf-8")
+    (generation / "pyvenv.cfg").write_text("home = test\n", encoding="utf-8")
+    runtime_paths.runtime_facts_path(root).parent.mkdir(parents=True, exist_ok=True)
+    runtime_paths.runtime_facts_path(root).write_text(json.dumps({
+        "schema": 1, "packages": {"venv": {"environment": str(generation)}},
+    }), encoding="utf-8")
+
+    store_python = tmp_path / "tools" / "python-3.14.9" / "bin" / "python3"
+    store_python.parent.mkdir(parents=True)
+    store_python.write_text("#!/bin/sh\n", encoding="utf-8")
+    monkeypatch.setattr(pm, "venv_is_current", lambda **kw: True)
+    monkeypatch.setattr(_launchers, "resolve_store_python", lambda *a, **k: store_python)
+    published = []
+    monkeypatch.setattr(venv_sync, "publish_launchers", lambda *a, **k: published.append(a))
+    return root, base_venv, base_python, generation, gen_python, store_python, published
+
+
+def test_launch_from_checkout_venv_relaunches_into_the_managed_environment(tmp_path, monkeypatch):
+    """chk-q1lug: `.venv/bin/python -c 'import agent.agent_init'` died on ruamel.
+
+    The in-tree `.venv` is the checkout's own venv (it carries the deps), but
+    prepare_launch compared it to the bare PM store Python, saw a different
+    sys.prefix, and re-exec'd into the store Python with `-I` — which carries
+    no ruamel and never runs activation before the user's import. A launch
+    from one of the checkout's own venvs must resolve the managed dependency
+    environment's interpreter instead.
+    """
+    import sys
+    from hermes_cli import venv_sync
+
+    root, base_venv, base_python, _gen, gen_python, store_python, published = _relaunch_fixture(
+        tmp_path, monkeypatch)
+    monkeypatch.setattr(sys, "prefix", str(base_venv))
+    monkeypatch.setattr(sys, "executable", str(base_python))
+    target = venv_sync.prepare_launch(root, [])
+    assert target == gen_python, "the managed venv interpreter carries the dependencies"
+    assert target != store_python
+    assert published, "a different interpreter still publishes launchers once"
+
+
+def test_launch_from_the_generation_venv_does_not_relaunch_again(tmp_path, monkeypatch):
+    import sys
+    from hermes_cli import venv_sync
+
+    root, _base, _base_python, gen_venv, gen_python, _store, _published = _relaunch_fixture(
+        tmp_path, monkeypatch)
+    monkeypatch.setattr(sys, "prefix", str(gen_venv))
+    monkeypatch.setattr(sys, "executable", str(gen_python))
+    assert venv_sync.prepare_launch(root, []) is None
+
+
+def test_launch_from_a_foreign_interpreter_keeps_the_store_python(tmp_path, monkeypatch):
+    import sys
+    from hermes_cli import venv_sync
+
+    root, _base, _base_python, _gen, _gen_python, store_python, _published = _relaunch_fixture(
+        tmp_path, monkeypatch)
+    foreign = tmp_path / "foreign" / "venv"
+    foreign.mkdir(parents=True)
+    (foreign / "bin").mkdir()
+    foreign_python = foreign / "bin" / "python"
+    foreign_python.write_text("#!/bin/sh\n", encoding="utf-8")
+    monkeypatch.setattr(sys, "prefix", str(foreign))
+    monkeypatch.setattr(sys, "executable", str(foreign_python))
+    assert venv_sync.prepare_launch(root, []) == store_python

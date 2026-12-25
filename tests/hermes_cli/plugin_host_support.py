@@ -79,8 +79,16 @@ register_provider(HostModel(name="hostmodel", base_url="https://hostmodel.exampl
 
 
 def _hosted_model_provider(home) -> None:
-    """Install ``MODEL_PROVIDER_PLUGIN`` as the model-provider plugin ``hostmodel`` under *home*."""
+    """Install ``MODEL_PROVIDER_PLUGIN`` as the model-provider plugin ``hostmodel`` under *home*,
+    and name it in ``plugins.enabled`` (245: the config list is the single truth for user providers)."""
     plugin_dir = home / "plugins" / "model-providers" / "hostmodel"
     plugin_dir.mkdir(parents=True)
     (plugin_dir / "plugin.yaml").write_text("name: hostmodel\nkind: model-provider\n", encoding="utf-8")
     (plugin_dir / "__init__.py").write_text(MODEL_PROVIDER_PLUGIN, encoding="utf-8")
+    config = home / "config.yaml"
+    cfg = (yaml.safe_load(config.read_text(encoding="utf-8")) if config.exists() else None) or {}
+    plugins = cfg.setdefault("plugins", {}) if isinstance(cfg, dict) else {}
+    plugins.setdefault("enabled", [])
+    if "hostmodel" not in plugins["enabled"]:
+        plugins["enabled"].append("hostmodel")
+    config.write_text(yaml.safe_dump(cfg), encoding="utf-8")

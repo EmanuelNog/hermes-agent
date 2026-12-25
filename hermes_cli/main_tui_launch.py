@@ -8,6 +8,7 @@ import logging
 import contextlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -170,6 +171,65 @@ def _tui_node_bin(bin: str) -> str:
     return path
 
 
+# A failed Node-dependency preparation is only a registry problem when the child said
+# so. A truncated node_modules tree or a broken pnpm store fails with pnpm's own parse
+# error while the registry answers fine (measured 2026-12-14: 4779 zero-byte files after
+# an unclean shutdown -> ERR_PNPM_CMD_SHIM_PARSE_MANIFEST while curl/npm ping were 200).
+_REGISTRY_UNREACHABLE = re.compile(
+    r"EAI_AGAIN|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH"
+    r"|ERR_SOCKET_TIMEOUT|ERR_PNPM_META_FETCH_FAIL|ERR_PNPM_FETCH_TIMEOUT"
+    r"|getaddrinfo|fetch failed|socket hang up|network (?:timeout|error|is unreachable)"
+    r"|Could not resolve host|unable to get local issuer certificate",
+    re.IGNORECASE,
+)
+_ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+
+
+def _tui_dependency_failure_detail(exc: BaseException) -> str:
+    """The last non-empty line of the failed child's output, or '' when it streamed."""
+    output = getattr(exc, "output", None)
+    if output is None:
+        output = getattr(exc, "stderr", None)
+    if isinstance(output, (bytes, bytearray)):
+        output = output.decode("utf-8", "replace")
+    lines = [_ANSI_ESCAPE.sub("", line).strip() for line in str(output or "").splitlines()]
+    lines = [line for line in lines if line]
+    return lines[-1][:240] if lines else ""
+
+
+def _tui_dependency_failure_notice(exc: BaseException) -> tuple[str, str]:
+    """``(notice, cause)`` for the previous-build fallback, worded by failure class.
+
+    Only a network failure gets the 'once the package registry is reachable' advice.
+    Every other failure (corrupt node_modules, broken pnpm store, full disk, ...) names
+    the child's own last error line and points at the local tree/store instead
+    (#150031 assumed every dependency-preparation failure was an unreachable registry).
+    """
+    detail = _tui_dependency_failure_detail(exc)
+    haystack = "\n".join(part for part in (detail, str(exc)) if part)
+    if _REGISTRY_UNREACHABLE.search(haystack):
+        notice = (
+            "⚠ Could not prepare the TUI's Node dependencies, so the previous TUI build was started.\n"
+            "  It predates the current code and may not support all of it. Run `hermes update` again\n"
+            "  once the package registry is reachable, or use `hermes --cli`."
+        )
+    else:
+        notice = (
+            "⚠ Could not prepare the TUI's Node dependencies, so the previous TUI build was started.\n"
+            "  It predates the current code and may not support all of it. This is not a registry\n"
+            "  outage: the local node_modules tree or pnpm store is likely corrupt (for example a\n"
+            "  truncated or zero-byte file after an unclean shutdown). Run `hermes update` again;\n"
+            "  if it repeats, remove node_modules and the pnpm store and retry, or use `hermes --cli`."
+        )
+    if detail:
+        cause = f"(Last error: {detail})"
+    elif isinstance(exc, subprocess.CalledProcessError):
+        cause = "(The error is above.)"
+    else:
+        cause = f"({exc})"
+    return notice, cause
+
+
 def _make_tui_argv(tui_dir: Path, tui_dev: bool, notices: Optional[list] = None) -> tuple[list[str], Path]:
     """TUI: --dev → tsx src; else node dist (HERMES_TUI_DIR prebuilt or esbuild).
 
@@ -222,14 +282,10 @@ def _make_tui_argv(tui_dir: Path, tui_dev: bool, notices: Optional[list] = None)
         previous = tui_dir / "dist/entry.js"
         if tui_dev or _tui_force_build() or not previous.is_file():
             raise
-        # An update whose install failed (an unreachable registry, #150031) keeps the previous
-        # trees and bundle. Nothing pins a TUI build to its backend: like a TUI left open across
-        # an update, it negotiates with the gateway (runtime.describe), so it usually still works.
-        notice = ("⚠ Could not prepare the TUI's Node dependencies, so the previous TUI build was started.\n"
-                  "  It predates the current code and may not support all of it. Run `hermes update` again\n"
-                  "  once the package registry is reachable, or use `hermes --cli`.")
-        # A failed command printed its own output; a refusal before it (PM acquiring pnpm) did not.
-        cause = "(The error is above.)" if isinstance(exc, subprocess.CalledProcessError) else f"({exc})"
+        # An update whose install failed keeps the previous trees and bundle. Nothing pins a
+        # TUI build to its backend: like a TUI left open across an update, it negotiates
+        # with the gateway (runtime.describe), so it usually still works.
+        notice, cause = _tui_dependency_failure_notice(exc)
         print(f"{notice}\n  {cause}", file=sys.stderr)
         logger.warning("TUI launch fell back to the previous build: its Node dependencies could not be prepared: %s", exc)
         if notices is not None:

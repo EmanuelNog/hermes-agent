@@ -27,10 +27,19 @@ _PLUGIN = textwrap.dedent(
 
 
 def _install(home: Path, name: str) -> None:
+    import hermes_yaml as yaml
+
     plugin = home / "plugins" / name
     plugin.mkdir(parents=True)
     (plugin / "plugin.yaml").write_text(f"name: {name}\nkind: model-provider\n", encoding="utf-8")
     (plugin / "__init__.py").write_text(_PLUGIN.format(name=name), encoding="utf-8")
+    config = home / "config.yaml"
+    cfg = (yaml.safe_load(config.read_text(encoding="utf-8")) if config.exists() else None) or {}
+    plugins = cfg.setdefault("plugins", {}) if isinstance(cfg, dict) else {"plugins": {}}
+    plugins.setdefault("enabled", [])
+    if name not in plugins["enabled"]:
+        plugins["enabled"].append(name)
+    config.write_text(yaml.safe_dump(cfg), encoding="utf-8")
 
 
 @pytest.fixture

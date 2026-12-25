@@ -49,6 +49,7 @@ def home(tmp_path, monkeypatch):
     plugin.mkdir(parents=True)
     (plugin / "plugin.yaml").write_text("name: demo-slow\nkind: model-provider\nversion: 1.0\n", encoding="utf-8")
     (plugin / "__init__.py").write_text(_INIT, encoding="utf-8")
+    (tmp_path / "config.yaml").write_text("plugins:\n  enabled: [demo-slow]\n", encoding="utf-8")
     yield tmp_path
     _reset_providers()
 
@@ -140,6 +141,7 @@ def test_a_plugin_import_waiting_on_a_scanning_threads_module_import_does_not_de
     plugin.mkdir(parents=True)
     (plugin / "plugin.yaml").write_text("name: demo-cycle\nkind: model-provider\nversion: 1.0\n", encoding="utf-8")
     (plugin / "__init__.py").write_text(_CYCLE_INIT.format(gate=gate_name, module=module_name), encoding="utf-8")
+    (home / "config.yaml").write_text("plugins:\n  enabled: [demo-cycle]\n", encoding="utf-8")
 
     scanning = threading.Thread(target=get_provider_profile, args=("demo-cycle",), daemon=True)
     importing = threading.Thread(target=__import__, args=(module_name,), daemon=True)
@@ -167,10 +169,19 @@ _OVERLAP_INIT = textwrap.dedent("""
 
 
 def _write_provider_plugin(home, name, init):
+    import hermes_yaml as yaml
+
     plugin = home / "plugins" / name
     plugin.mkdir(parents=True)
     (plugin / "plugin.yaml").write_text(f"name: {name}\nkind: model-provider\nversion: 1.0\n", encoding="utf-8")
     (plugin / "__init__.py").write_text(init, encoding="utf-8")
+    config = home / "config.yaml"
+    cfg = (yaml.safe_load(config.read_text(encoding="utf-8")) if config.exists() else None) or {}
+    plugins = cfg.setdefault("plugins", {})
+    plugins.setdefault("enabled", [])
+    if name not in plugins["enabled"]:
+        plugins["enabled"].append(name)
+    config.write_text(yaml.safe_dump(cfg), encoding="utf-8")
 
 
 def test_a_provider_installed_after_overlapping_scans_reaches_the_auth_registry(tmp_path, monkeypatch):

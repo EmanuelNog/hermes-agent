@@ -290,6 +290,7 @@ def test_discovered_hookless_kimi_reregistration_keeps_bundled_routing(tmp_path)
         "from providers.base import ProviderProfile\n"
         "register_provider(ProviderProfile(name='kimi-coding', display_name='User override'))\n"
     )
+    (home / "config.yaml").write_text("plugins:\n  enabled: [kimi-coding]\n", encoding="utf-8")
     env = os.environ.copy()
     env.update(HERMES_HOME=str(home), KIMI_API_KEY="sk-kimi-test", HERMES_DISABLE_LAZY_INSTALLS="1")
     for key in ("KIMI_CODING_API_KEY", "KIMI_BASE_URL", "HERMES_PROFILE"):

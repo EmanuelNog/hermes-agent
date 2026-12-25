@@ -970,7 +970,10 @@ def secure_parent_dir(path: Path) -> None:
 
     A parent that IS the Hermes home is the one exception: its mode is the operator's declared
     ``HERMES_HOME_MODE`` (applied by :func:`apply_secure_dir_policy`), and demoting it to 0700 here
-    fights that policy — see the note at the chmod below.
+    fights that policy. With no declaration at all (an env-less child: ``env -i``, a bare cron /
+    ssh / systemd-run unit) there is no operator mode to honour, so the home is left untouched
+    rather than tightened to 0700; the credential file is still 0600 by its caller. See note at the
+    chmod below.
     """
     parent = path.parent.resolve()
     if parent == Path("/") or len(parent.parts) < 3:
@@ -995,9 +998,17 @@ def secure_parent_dir(path: Path) -> None:
     # designed. Defer to the one policy, but never to a group/other-WRITABLE declaration: a
     # writable parent lets another account in the group replace the credential file.
     declared = _declared_home_mode()
-    if declared is not None and declared & 0o022 == 0 and _is_hermes_home(parent):
-        apply_secure_dir_policy(parent, home=parent)
-        return
+    if _is_hermes_home(parent):
+        if declared is None:
+            # No declaration to honour: an env-less process (env -i, bare cron/ssh/systemd-run)
+            # does not know the operator's mode and must not fight it. Measured 2026-12-06: a
+            # pre-fix Hermes process without HERMES_HOME_MODE chmod'd the 0750 home to 0700. The
+            # credential file is still 0600 by its caller; only a declared group/other-writable
+            # mode falls through to the owner-only hardening below.
+            return
+        if declared & 0o022 == 0:
+            apply_secure_dir_policy(parent, home=parent)
+            return
     with contextlib.suppress(OSError):
         os.chmod(parent, 0o700)
 

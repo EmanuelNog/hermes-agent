@@ -11,6 +11,7 @@ the CAS token every heartbeat, fence and owner-fenced terminal write keys on, st
 
 from __future__ import annotations
 
+import copy
 import logging
 from typing import Any, Optional
 
@@ -18,6 +19,76 @@ from cron.cancellation import finish_lost_execution
 from cron.jobs import _hermes_now, _machine_id, _under_fire_fence, _with_job, save_jobs
 
 logger = logging.getLogger(__name__)
+
+
+def capture_fire_claim(job_id: str) -> Any:
+    """Snapshot the stored ``fire_claim`` row for *job_id* (the evidence for a loss).
+
+    Read under the jobs lock via ``get_job``; returns a deep copy so callers can log or
+    store the exact claim row (owner token, adoption stamp, slot) seen at the failure
+    instant, or ``None`` when the job/claim is absent.
+    """
+    from cron.jobs import get_job
+
+    try:
+        job = get_job(str(job_id))
+    except Exception:
+        logger.debug("Job '%s': could not read fire_claim row for diagnostics", job_id,
+                     exc_info=True)
+        return None
+    if not isinstance(job, dict):
+        return None
+    claim = job.get("fire_claim")
+    return copy.deepcopy(claim) if isinstance(claim, dict) else None
+
+
+def record_lost_claim_status(
+    job: dict[str, Any], error: str, *, expected_owner: Optional[str] = None,
+    execution_id: Optional[str] = None,
+) -> Any:
+    """Record a lost fire claim on the job's own record, even when another owner holds it.
+
+    A discarded run used to leave only an executions row and an incident; ``jobs.json``
+    still showed the previous ``last_status=ok``/``last_run_at``, so a silently skipped
+    scheduled occurrence was invisible to status readers. The owner-fenced terminal
+    write (``mark_job_run(expected_fire_owner=...)``) cannot land after the claim moves,
+    so this narrow bookkeeping write records ``last_status=failed`` + the error and
+    captures the observed ``fire_claim`` row at the failure instant. It deliberately
+    does not clear or replace that claim (a replacement run may own it), re-arm the
+    schedule (``_rearm_discarded_occurrence`` does that), or touch repeat counters.
+    """
+    from cron.jobs_error_text import sanitize_persisted_error
+
+    job_id = str(job.get("id") or "")
+    if not job_id:
+        return None
+    detail = sanitize_persisted_error(error) or str(error or "Fire claim ownership lost")
+    now = _hermes_now().isoformat()
+
+    def apply(_jobs, _i, stored):
+        claim = stored.get("fire_claim")
+        observed = copy.deepcopy(claim) if isinstance(claim, dict) else None
+        stored["last_run_at"] = now
+        stored["last_status"] = "failed"
+        stored["last_error"] = detail
+        stored["last_failure"] = {"at": now, "detail": detail}
+        stored["failure_streak"] = int(stored.get("failure_streak") or 0) + 1
+        stored["last_claim_loss"] = {
+            "at": now,
+            "error": detail,
+            "expected_owner": expected_owner,
+            "observed_claim": observed,
+            "execution_id": execution_id,
+        }
+        save_jobs(_jobs)
+        return observed
+
+    try:
+        return _with_job(job_id, apply, None)
+    except Exception:
+        logger.warning("Job '%s': could not record lost fire claim on the job record", job_id,
+                       exc_info=True)
+        return None
 
 
 def adopt_fire_claim_owner(job_id: str, *, expected_owner: str) -> bool:
@@ -47,10 +118,14 @@ def adopt_worker_fire_claim(job: dict[str, Any], execution_id: str) -> bool:
     gateway_owner = str(claim.get("by") or "") if isinstance(claim, dict) else ""
     if not gateway_owner or adopt_fire_claim_owner(str(job["id"]), expected_owner=gateway_owner):
         return True
+    error = "Fire claim ownership lost before the worker started."
+    observed = capture_fire_claim(str(job.get("id") or ""))
     logger.error(
         "Cron external worker refused execution %s: fire claim ownership could not be "
-        "adopted from %s", execution_id, gateway_owner)
-    finish_lost_execution(execution_id, "Fire claim ownership lost before the worker started.")
+        "adopted from %s; observed fire_claim=%r",
+        execution_id, gateway_owner, observed)
+    record_lost_claim_status(job, error, expected_owner=gateway_owner, execution_id=execution_id)
+    finish_lost_execution(execution_id, error)
     return False
 
 
@@ -139,6 +214,13 @@ def record_discarded_result(
     error = "Fire claim ownership lost; stale result was discarded."
     record = finish_lost_execution(execution_id, error)
     if not (record and record.get("status") == "cancelled"):
+        observed = capture_fire_claim(str(job.get("id") or ""))
+        logger.warning(
+            "Job '%s': fire claim ownership lost (expected owner=%r, observed fire_claim=%r); "
+            "stale result was discarded",
+            job.get("id"), fire_owner, observed)
+        record_lost_claim_status(
+            job, error, expected_owner=fire_owner, execution_id=execution_id)
         scheduler._upsert_incident_for_failure(job, error)
         try:
             _rearm_discarded_occurrence(job, execution_id, fire_owner)

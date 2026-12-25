@@ -95,20 +95,25 @@ def test_exact_key_beats_nested_manifest_name_and_duplicate_names_fail(plugin_wo
     assert "Ambiguous" in out and "REPO1/plugin" in out and "REPO2/plugin" in out
 
 
-@pytest.mark.parametrize("old_kind, new_kind, active_after", [
-    ("standalone", "model-provider", True),
-    ("model-provider", "standalone", False),
+@pytest.mark.parametrize("old_kind, new_kind, enabled, active_after", [
+    ("standalone", "model-provider", [], False),
+    ("model-provider", "standalone", [], False),
+    ("standalone", "model-provider", ["switcher"], True),
+    ("model-provider", "standalone", ["switcher"], True),
 ])
-def test_update_changing_kind_gates_and_publishes_on_post_update_state(plugin_world, old_kind, new_kind, active_after):
+def test_update_changing_kind_gates_and_publishes_on_post_update_state(plugin_world, old_kind, new_kind, enabled,
+                                                                       active_after):
     """Regression for #166417: an update that adds or drops ``kind: model-provider`` is judged on the
-    staged tree by both the unattended consent gate and staged publication, so they agree."""
+    staged tree by both the unattended consent gate and staged publication, so they agree. Under 245 a
+    user model-provider is selected only when plugins.enabled names it (disabled wins); an inactive
+    plugin turned into one stays inactive and does not ask for dependency consent on update."""
     from hermes_cli import plugins_cmd
     from hermes_cli.plugins_transaction import _refresh_declared_dependencies
     from pm.publication import StagedPlugin
     from pm.store import tree_digest
 
     world = plugin_world
-    (world.home / "config.yaml").write_text(yaml.safe_dump({"plugins": {"enabled": [], "disabled": []}}),
+    (world.home / "config.yaml").write_text(yaml.safe_dump({"plugins": {"enabled": enabled, "disabled": []}}),
                                             encoding="utf-8")
     target = world.home / "plugins" / "switcher"
     staged = world.root / "stage" / "switcher"
@@ -155,9 +160,10 @@ def test_enabling_an_exact_key_selects_and_loads_only_that_copy(plugin_world, mo
 
 
 @pytest.mark.parametrize("interactive", [False, True])
-def test_update_turning_a_plugin_on_asks_for_its_unchanged_requirements(plugin_world, monkeypatch, interactive):
-    """Regression for #166417: an inactive standalone plugin that an update turns into a default-on model
-    provider never had its requirements admitted, so identical requirements still need consent."""
+def test_update_turning_an_inactive_plugin_into_a_provider_does_not_ask_for_requirements(plugin_world, monkeypatch,
+                                                                                       interactive):
+    """Under 245 an inactive plugin updated to ``kind: model-provider`` stays inactive unless
+    plugins.enabled names it, so the update neither activates it nor asks for dependency consent."""
     from hermes_cli import plugins_cmd
     from hermes_cli.plugins_transaction import _refresh_declared_dependencies
 
@@ -171,19 +177,16 @@ def test_update_turning_a_plugin_on_asks_for_its_unchanged_requirements(plugin_w
     asked = []
     monkeypatch.setattr(plugins_cmd, "_consent_python_deps",
                         lambda name, specs, console: asked.append(tuple(specs)) or (True, None))
-    if not interactive:
-        with pytest.raises(plugins_cmd.PluginOperationError, match="new Python dependencies"):
-            _refresh_declared_dependencies(target, staged, {"name": "switcher"}, interactive=False)
-        assert asked == []
-    else:
-        _refresh_declared_dependencies(target, staged, {"name": "switcher"}, interactive=True)
-        assert asked == [("kind-switch-dep==1",)]
+
+    _refresh_declared_dependencies(target, staged, {"name": "switcher"}, interactive=interactive)
+    assert asked == []
 
 
 def test_assume_deps_consent_skips_prompt_only_when_already_active(plugin_world, monkeypatch):
     """``assume_deps_consent=True`` admits new Python deps unattended only when the plugin is already
-    active; an inactive plugin flipping to ``kind: model-provider`` still refuses unattended and still
-    prompts (refusing on decline) when interactive."""
+    active; an inactive plugin flipping to ``kind: model-provider`` is not selected by 245's
+    ``plugins.enabled`` truth, so the dependency gate returns as unselected (admission happens via
+    ``plugins enable``)."""
     from hermes_cli import plugins_cmd
     from hermes_cli.plugins_transaction import _refresh_declared_dependencies
 
@@ -213,34 +216,36 @@ def test_assume_deps_consent_skips_prompt_only_when_already_active(plugin_world,
         _refresh_declared_dependencies(target, staged, {"name": "switcher"}, interactive=False)
     assert exc.value.failure_class == "deps_declined"
 
-    # Inactive plugin turning on via kind: model-provider still refuses unattended and prompts interactively.
+    # Inactive plugin turning into a model-provider is not selected: no refusal, no prompt; deps are
+    # admitted by `plugins enable`, never by the update.
     (world.home / "config.yaml").write_text(yaml.safe_dump({"plugins": {"enabled": [], "disabled": []}}),
                                             encoding="utf-8")
     (staged / "plugin.yaml").write_text(
-        "name: switcher\nkind: model-provider\npython_dependencies: [kind-switch-dep==1]\n", encoding="utf-8",
-    )
-    with pytest.raises(plugins_cmd.PluginOperationError) as exc:
+        "name: switcher\nkind: model-provider\npython_dependencies: [kind-switch-dep==1]\n", encoding="utf-8")
+    for interactive in (False, True):
         _refresh_declared_dependencies(
-            target, staged, {"name": "switcher"}, interactive=False, assume_deps_consent=True,
+            target, staged, {"name": "switcher"}, interactive=interactive, assume_deps_consent=True,
         )
-    assert exc.value.failure_class == "deps_declined" and asked == []
+    assert asked == []
 
-    with pytest.raises(plugins_cmd.PluginOperationError, match="Update declined"):
-        _refresh_declared_dependencies(
-            target, staged, {"name": "switcher"}, interactive=True, assume_deps_consent=True,
-        )
+    # Enabled model-provider update is active and still respects the dependency gate.
+    (world.home / "config.yaml").write_text(yaml.safe_dump({"plugins": {"enabled": ["switcher"], "disabled": []}}),
+                                            encoding="utf-8")
+    with pytest.raises(plugins_cmd.PluginOperationError) as exc:
+        _refresh_declared_dependencies(target, staged, {"name": "switcher"}, interactive=False)
+    assert exc.value.failure_class == "deps_declined" and asked == []
+    with pytest.raises(plugins_cmd.PluginOperationError):
+        _refresh_declared_dependencies(target, staged, {"name": "switcher"}, interactive=True)
     assert asked == [("kind-switch-dep==1",)]
 
     answer[0] = (True, None)
-    _refresh_declared_dependencies(
-        target, staged, {"name": "switcher"}, interactive=True, assume_deps_consent=True,
-    )
+    _refresh_declared_dependencies(target, staged, {"name": "switcher"}, interactive=True)
     assert len(asked) == 2
 
 
-def test_default_on_model_provider_install_prepares_python_dependencies_without_enable(plugin_world):
-    """Regression for #166417 (B): a flat kind: model-provider plugin installed with --no-enable
-    is active by default and must get its declared python_dependencies installed by PM."""
+def test_unenabled_model_provider_install_does_not_activate_or_prepare_dependencies(plugin_world):
+    """245: a flat kind: model-provider plugin installed with --no-enable is not in plugins.enabled,
+    so PM does not activate it or install its declared python_dependencies."""
     from pm import client
     from tests.hermes_cli.plugin_worker_support import git
 
@@ -261,7 +266,9 @@ def test_default_on_model_provider_install_prepares_python_dependencies_without_
 
     world.command("install", identifier=repo.as_uri(), ref=sha, no_enable=True, yes_deps=True, allow_removed=True)
     assert world.enabled() == []
-    world.imports("mp-proof")
+    assert (world.home / "plugins" / "mp-proof" / "plugin.yaml").is_file()
+    with pytest.raises(AssertionError):
+        world.imports("mp-proof")
 
 
 def test_dependency_free_enable_no_churn_and_tool_override_fails_closed(plugin_world, monkeypatch):

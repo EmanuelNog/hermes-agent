@@ -256,7 +256,8 @@ def test_heartbeat_miss_mid_run_keeps_completed_run(temp_home, monkeypatch, miss
 
 def test_confirmed_claim_loss_mid_run_still_yields(temp_home, monkeypatch):
     """A genuinely re-owned claim (two misses, stored ``by`` rewritten) still fences the run out:
-    nothing delivered, no terminal write over the new owner, ledger records the discard."""
+    nothing delivered, no terminal write over the new owner, ledger records the discard, and
+    the job record shows the discarded run as failed while capturing the replacement claim."""
     from cron.executions import get_execution
     from cron.jobs import get_job
 
@@ -268,6 +269,8 @@ def test_confirmed_claim_loss_mid_run_still_yields(temp_home, monkeypatch):
     assert run_cancel == [True]
     assert delivered == []
     record = get_job(job["id"])
-    assert record["last_status"] is None
+    assert record["last_status"] == "failed"
+    assert "stale result was discarded" in record["last_error"]
+    assert record["last_claim_loss"]["observed_claim"]["by"] == "replacement:deadbeef"
     assert record["fire_claim"]["by"] == "replacement:deadbeef"
     assert "discarded" in get_execution(job["execution_id"])["error"]

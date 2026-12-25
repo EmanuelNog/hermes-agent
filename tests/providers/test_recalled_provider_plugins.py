@@ -51,6 +51,11 @@ def hermes_home(tmp_path, monkeypatch):
     _clear_provider_caches()
 
 
+def _enable(home: Path, *names: str) -> None:
+    (home / "config.yaml").write_text(
+        yaml.safe_dump({"plugins": {"enabled": list(names)}}), encoding="utf-8")
+
+
 def _write_plugin(directory: Path, name: str) -> Path:
     """A provider plugin that leaves a marker file when its code runs."""
     directory.mkdir(parents=True)
@@ -76,6 +81,7 @@ def _layouts(home: Path, name: str) -> dict[str, Path]:
 def test_a_recalled_provider_plugin_is_not_imported(hermes_home, caplog, layout):
     marker = _write_plugin(_layouts(hermes_home, "recalledprov")[layout], "recalledprov")
     kept = _write_plugin(_layouts(hermes_home, "keptprov")[layout], "keptprov")
+    _enable(hermes_home, "recalledprov", "keptprov")
     _recall(hermes_home, "recalledprov")
     import providers
 
@@ -94,6 +100,7 @@ def test_an_install_made_with_allow_removed_keeps_loading(hermes_home):
     from hermes_cli import plugins_cmd
 
     marker = _write_plugin(hermes_home / "plugins" / "exemptprov", "exemptprov")
+    _enable(hermes_home, "exemptprov")
     plugins_cmd._write_install_metadata({"exemptprov": {"source": "file:///src/exemptprov", "allow_removed": True}})
     _recall(hermes_home, "exemptprov")
     import providers
@@ -116,7 +123,8 @@ def test_a_recalled_provider_plugin_never_runs_in_the_plugin_host(hermes_home):
 
     marker = _write_plugin(hermes_home / "plugins" / "hostedrecalled", "hostedrecalled")
     kept = _write_plugin(hermes_home / "plugins" / "hostedkept", "hostedkept")
-    (hermes_home / "config.yaml").write_text(yaml.safe_dump({"plugins": {"isolation": "host"}}), encoding="utf-8")
+    (hermes_home / "config.yaml").write_text(yaml.safe_dump(
+        {"plugins": {"isolation": "host", "enabled": ["hostedrecalled", "hostedkept"]}}), encoding="utf-8")
     _recall(hermes_home, "hostedrecalled")
     import providers
 
@@ -147,6 +155,7 @@ def _write_cache(home: Path, text: str) -> None:
 def test_a_cached_catalog_that_is_not_an_object_does_not_stop_provider_lookup(hermes_home, value):
     layouts = [_layouts(hermes_home, name)["nested"] for name in ("firstprov", "secondprov")]
     markers = [_write_plugin(directory, directory.name) for directory in layouts]
+    _enable(hermes_home, "firstprov", "secondprov")
     _write_cache(hermes_home, _NOT_AN_OBJECT[value])
     import providers
 
@@ -187,6 +196,7 @@ def _malformed_repo_cache(home: Path, *recalled: str) -> None:
 def test_a_removal_entry_with_a_malformed_repo_url_does_not_stop_provider_lookup(hermes_home):
     kept = _write_plugin(_layouts(hermes_home, "keptprov")["nested"], "keptprov")
     recalled = _write_plugin(_layouts(hermes_home, "recalledprov")["nested"], "recalledprov")
+    _enable(hermes_home, "keptprov", "recalledprov")
     _malformed_repo_cache(hermes_home, "recalledprov")
     import providers
 

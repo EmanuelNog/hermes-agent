@@ -103,6 +103,28 @@ def test_completed_tree_discharges_only_a_marker_older_than_its_stamp(
     assert not pending.exists()
 
 
+def test_completed_tree_clears_marker_and_attempts_even_past_the_retry_cap(
+        tmp_path, monkeypatch, completion_tail, capsys):
+    """A hand-repaired tree that matches the completed stamp must discharge the leftover
+    pending marker and attempt count even at COMPLETION_RETRY_MAX_ATTEMPTS. Previously
+    _may_retry_completion returned before _tree_matches_completed_stamp could clear it,
+    so every launch announced 'could not be finished automatically (N attempts)'."""
+    import pm
+
+    root = _committed_checkout(tmp_path, monkeypatch)
+    monkeypatch.setattr(pm, "venv_is_current", lambda **kw: True)
+    pending = venv_sync.arm_completion(root)
+    stamped = (root / "install-stamp.json").stat().st_mtime
+    os.utime(pending, (stamped - 60, stamped - 60))
+    attempts = venv_sync._completion_attempts_path(root)
+    attempts.write_text(f"{venv_sync.COMPLETION_RETRY_MAX_ATTEMPTS}\n", encoding="utf-8")
+    assert venv_sync.prepare_launch(root, []) is None
+    assert not pending.exists(), "the completed tree must discharge a stale pending marker"
+    assert not attempts.exists(), "the retry record must be cleared with the marker"
+    assert "could not be finished automatically" not in capsys.readouterr().err
+    assert completion_tail == []
+
+
 @pytest.mark.parametrize("edited", [False, True])
 def test_pristine_home_provisions_dependencies_without_rebuild(tmp_path, monkeypatch, completion_tail, edited):
     """Pristine HERMES_HOME on a freshly installed tree (#123314): with no facts the venv

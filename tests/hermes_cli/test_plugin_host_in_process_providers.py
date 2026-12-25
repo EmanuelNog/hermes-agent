@@ -104,6 +104,13 @@ def home(tmp_path, monkeypatch):
 
 
 def _config(home: Path, **plugins) -> None:
+    if "enabled" not in plugins:
+        # 245: user model-provider plugins load only when plugins.enabled names them; enable every
+        # provider directory installed for this test unless the test sets ``enabled`` explicitly.
+        names = [p.parent.name for p in (home / "plugins" / "model-providers").glob("*/plugin.yaml")]
+        names += [p.parent.name for p in (home / "plugins").glob("*/plugin.yaml")
+                  if "kind: model-provider" in p.read_text(encoding="utf-8")]
+        plugins["enabled"] = sorted(set(names))
     (home / "config.yaml").write_text(yaml.safe_dump({"plugins": plugins}), encoding="utf-8")
 
 
@@ -114,6 +121,14 @@ def _plugin(home: Path, name: str, source: str, *, layout: str = "nested") -> Pa
     marker = home / f"ran-{name}"
     (directory / "plugin.yaml").write_text(f"name: {name}\nkind: model-provider\n", encoding="utf-8")
     (directory / "__init__.py").write_text(source.format(marker=str(marker), name=name), encoding="utf-8")
+    config = home / "config.yaml"
+    if config.exists():
+        cfg = yaml.safe_load(config.read_text(encoding="utf-8")) or {}
+        plugins = cfg.setdefault("plugins", {})
+        plugins.setdefault("enabled", [])
+        if name not in plugins["enabled"]:
+            plugins["enabled"].append(name)
+        config.write_text(yaml.safe_dump(cfg), encoding="utf-8")
     return marker
 
 
@@ -268,7 +283,7 @@ def test_default_isolation_loads_the_plugin_in_process(home):
     import providers
 
     marker = _plugin(home, "ownclient", _OWN_CLIENT)
-    _config(home, enabled=[])
+    _config(home, enabled=["ownclient"])
     profile = providers.get_provider_profile("ownclient")
     assert profile is not None and profile.create_client()["pid"] == os.getpid()
     assert _pids(marker) == [str(os.getpid())]

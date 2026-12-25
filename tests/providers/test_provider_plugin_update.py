@@ -74,6 +74,7 @@ def _reset_providers():
 def plugin(tmp_path, monkeypatch):
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
     _reset_providers()
+    (tmp_path / "config.yaml").write_text("plugins:\n  enabled: [demo-provider]\n", encoding="utf-8")
     yield tmp_path / "plugins" / "demo-provider"
     _reset_providers()
 
@@ -219,7 +220,8 @@ def test_an_update_missing_its_code_keeps_the_previous_version_until_the_plugin_
     config = plugin.parents[1] / "config.yaml"
 
     def configure(**plugins) -> None:
-        config.write_text(json.dumps({"plugins": {"isolation": isolation, **plugins}}))
+        config.write_text(json.dumps({"plugins": {"isolation": isolation,
+                                                  "enabled": ["demo-provider"], **plugins}}))
 
     def summary() -> dict:
         return plugin_activation_summary(_forced_sweep(), "demo-provider")
@@ -311,7 +313,7 @@ def test_a_companion_package_without_code_does_not_mark_a_provider_plugin_of_the
     (kit / "plugin.yaml").write_text(f"name: kit\nprovides_model_providers: [{plugin.name}]\n")
     (kit / "__init__.py").write_text("def register(ctx):\n    pass\n")
     shutil.copy(plugin / "plugin.yaml", kit / plugin.name)
-    (plugin.parents[1] / "config.yaml").write_text(json.dumps({"plugins": {"enabled": ["kit"]}}))
+    (plugin.parents[1] / "config.yaml").write_text(json.dumps({"plugins": {"enabled": ["kit", "demo-provider"]}}))
     _forced_sweep()
     assert get_provider_profile("demo-provider") is not None and plugin_load_errors() == {}
     (plugin / "__init__.py").unlink()  # now nothing complete carries the name
@@ -392,7 +394,7 @@ def test_a_working_companion_package_does_not_hide_a_provider_plugin_of_the_same
     (kit / plugin.name / "__init__.py").write_text(
         "from providers import register_provider\nfrom providers.base import ProviderProfile\n"
         "register_provider(ProviderProfile(name='kit-route', base_url='https://kit.example/v1'))\n")
-    (plugin.parents[1] / "config.yaml").write_text(json.dumps({"plugins": {"enabled": ["kit"]}}))
+    (plugin.parents[1] / "config.yaml").write_text(json.dumps({"plugins": {"enabled": ["kit", "demo-provider"]}}))
     manager = _forced_sweep()
     assert get_provider_profile("demo-provider") is live is not None
     assert get_provider_profile("kit-route") is not None
@@ -415,6 +417,7 @@ def test_code_restored_after_its_profile_link_was_renamed_is_no_longer_reported_
     target, profiles = tmp_path / "outside", tmp_path / "root" / "profiles"
     plugin = target / "plugins" / plugin.name
     _write(plugin, 1)
+    (target / "config.yaml").write_text("plugins:\n  enabled: [demo-provider]\n", encoding="utf-8")
     profiles.mkdir(parents=True)
     (profiles / "ops").symlink_to(target, target_is_directory=True)
     monkeypatch.setenv("HERMES_HOME", str(profiles / "ops"))

@@ -107,7 +107,7 @@ All you need is:
 1. A plugin directory under `plugins/model-providers/<your-provider>/` containing:
    - `__init__.py` — calls `register_provider(profile)` at module-level
    - `plugin.yaml` — manifest (name, kind: model-provider, version, description)
-2. That's it. Provider plugins auto-load the first time anything calls `get_provider_profile()` or `list_providers()` — bundled plugins (this repo) and user plugins at `$HERMES_HOME/plugins/model-providers/` both get picked up.
+2. That's it. Provider plugins are discovered the first time anything calls `get_provider_profile()` or `list_providers()`: bundled plugins (this repo) auto-load, while user plugins under `$HERMES_HOME/plugins/model-providers/` or installed with `kind: model-provider` are opt-in through `plugins.enabled` (`hermes plugins enable <name>`) — the single truth that `hermes plugins list`, `show`, `doctor` and provider discovery agree on.
 
 When you add a plugin and it calls `register_provider()`, the following wire up automatically:
 

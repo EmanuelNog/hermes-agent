@@ -1,9 +1,9 @@
-"""An update that turns an installed-but-inactive plugin on asks first, even with no dependencies.
+"""User model-provider plugins are opt-in through ``plugins.enabled`` (245: one truth).
 
-A flat ``$HERMES_HOME/plugins/<name>/`` that declares ``kind: model-provider`` loads without a
-``plugins.enabled`` entry, so a new version adding that kind activates a plugin the user never
-enabled. Like the dependency question an update already asks for such a plugin, the activation is
-asked in a terminal and refused when nobody can answer (dashboard, Desktop, gateway auto-apply).
+An update that adds ``kind: model-provider`` to an inactive plugin no longer turns it on: the
+config list is the truth for list/show/loader, so the update publishes unattended without an
+activation prompt and its module never runs until the operator runs ``hermes plugins enable``.
+An already-enabled provider (listed in ``plugins.enabled``) stays active across the update.
 """
 from __future__ import annotations
 
@@ -35,11 +35,25 @@ def _write_version(tree: Path, version: str, kind: str | None, marker: Path, nam
         "def register(ctx):\n    pass\n", encoding="utf-8")
 
 
+def _enable_plugin(home: Path, name: str) -> None:
+    import hermes_yaml as yaml
+
+    config = home / "config.yaml"
+    cfg = (yaml.safe_load(config.read_text(encoding="utf-8")) if config.exists() else None) or {}
+    plugins = cfg.setdefault("plugins", {}) if isinstance(cfg, dict) else {}
+    plugins.setdefault("enabled", [])
+    if name not in plugins["enabled"]:
+        plugins["enabled"].append(name)
+    plugins.setdefault("disabled", [])
+    config.write_text(yaml.safe_dump(cfg), encoding="utf-8")
+
+
 @pytest.fixture
 def world(monkeypatch, request):
-    """``quiet`` v1 installed without enabling it, from a local Git origin. ``request.param`` is
-    ``<layout>`` or ``<layout>:<v1 kind>``: a plain clone (``git pull`` update) or a ``#subdir``
-    install (re-clone update)."""
+    """``quiet`` v1 installed from a local Git origin. ``request.param`` is ``<layout>`` or
+    ``<layout>:<v1 kind>``: a plain clone (``git pull`` update) or a ``#subdir`` install (re-clone
+    update). For the existing-enabled-provider case ``<layout>:model-provider``, ``plugins.enabled``
+    names ``quiet`` so the provider is active before the update."""
     from hermes_cli import plugin_catalog, plugins_cmd
 
     root, home = request.getfixturevalue(admission_env.__name__)
@@ -57,7 +71,9 @@ def world(monkeypatch, request):
     monkeypatch.setattr(plugins_cmd, "_scan_on_install_enabled", lambda: False)
     source = origin.as_uri() + ("#pkg" if subdir else "")
     target, _, _ = plugins_cmd._install_plugin_core(source, force=False)
-    assert plugins_cmd._default_on(target, "user") is bool(first_kind)
+    assert plugins_cmd._default_on(target, "user") is False  # user plugins are never default-on
+    if first_kind == "model-provider":
+        _enable_plugin(home, target.name)
     marker.unlink(missing_ok=True)
     return SimpleNamespace(home=home, origin=origin, tree=tree, target=target, marker=marker)
 
@@ -81,17 +97,17 @@ def _terminal(monkeypatch, answer: str) -> list[str]:
 
 
 @pytest.mark.parametrize("world", ["clone", "subdir"], indirect=True)
-def test_unattended_update_that_turns_a_plugin_on_is_refused(world):
-    """The dashboard/Desktop update has nobody to ask: the update is refused and the old,
-    inactive version stays in place without its module ever running."""
+def test_unattended_update_into_model_provider_keeps_plugin_inactive(world):
+    """Adding kind: model-provider does not activate without a plugins.enabled entry, so the
+    dashboard update publishes unattended and the plugin module never runs."""
     from hermes_cli import plugins_cmd
 
     _push_version(world, "2", "model-provider")
 
     result = plugins_cmd.dashboard_update_user_plugin("quiet")
 
-    assert result["ok"] is False, result
-    assert _version(world.target) == "1"
+    assert result["ok"] is True, result
+    assert _version(world.target) == "2"
     assert not plugins_cmd._default_on(world.target, "user")
     assert not world.marker.exists()
 
@@ -124,8 +140,7 @@ def test_a_manifest_shipped_as_an_example_never_becomes_the_plugins_manifest(wor
 
 @pytest.mark.parametrize("world", ["clone"], indirect=True)
 def test_an_example_manifest_does_not_turn_a_subdirectory_install_on(world):
-    """A ``#subdir`` update asks about activation before examples are copied, so the copy must not turn
-    the plugin on."""
+    """A ``#subdir`` update with only an example manifest must not turn the plugin on."""
     from hermes_cli import plugins_cmd
 
     tree = world.origin / "pkg"
@@ -143,31 +158,25 @@ def test_an_example_manifest_does_not_turn_a_subdirectory_install_on(world):
 
 
 @pytest.mark.parametrize("world", ["clone", "subdir"], indirect=True)
-@pytest.mark.parametrize("answer, published", [("n", False), ("y", True)])
-def test_terminal_update_that_turns_a_plugin_on_asks(world, monkeypatch, answer, published):
-    """``hermes plugins update <name>`` asks before the new version turns the plugin on; no keeps
-    the installed version, yes publishes it."""
+def test_terminal_update_into_model_provider_does_not_ask_or_activate(world, monkeypatch):
+    """No activation question is asked because plugins.enabled governs activation; the update
+    publishes and the plugin stays inactive."""
     from hermes_cli import plugins_cmd
     from hermes_cli.plugins_cmd_update import update_one
 
     _push_version(world, "2", "model-provider")
-    written = _terminal(monkeypatch, answer)
+    written = _terminal(monkeypatch, "n")
 
-    if published:
-        assert update_one("quiet", world.target, plugins_cmd._console(), interactive=True)
-    else:
-        with pytest.raises(plugins_cmd.PluginOperationError, match="declined"):
-            update_one("quiet", world.target, plugins_cmd._console(), interactive=True)
+    assert update_one("quiet", world.target, plugins_cmd._console(), interactive=True)
 
-    assert any("[y/N]" in text for text in written), written
-    assert (_version(world.target) == "2") is published
-    assert plugins_cmd._default_on(world.target, "user") is published
+    assert not any("[y/N]" in text for text in written), written
+    assert _version(world.target) == "2"
+    assert not plugins_cmd._default_on(world.target, "user")
 
 
 @pytest.mark.parametrize("world", ["clone", "subdir"], indirect=True)
 def test_unattended_update_never_asks_even_when_a_terminal_is_attached(world, monkeypatch):
-    """The dashboard/Desktop update runs in a server that may have been started from a terminal: it
-    must refuse, not wait on (or take an answer from) that terminal."""
+    """The dashboard/Desktop update does not wait on (or take answers from) an attached terminal."""
     from hermes_cli import plugins_cmd
 
     _push_version(world, "2", "model-provider")
@@ -175,13 +184,14 @@ def test_unattended_update_never_asks_even_when_a_terminal_is_attached(world, mo
 
     result = plugins_cmd.dashboard_update_user_plugin("quiet")
 
-    assert result["ok"] is False, result
+    assert result["ok"] is True, result
     assert not any("[y/N]" in text for text in written), written
-    assert _version(world.target) == "1"
+    assert _version(world.target) == "2"
 
 
 @pytest.mark.parametrize("world", ["subdir"], indirect=True)
-def test_unattended_activation_with_python_deps_never_reads_terminal(world, monkeypatch):
+def test_unattended_model_provider_update_with_deps_never_reads_terminal(world, monkeypatch):
+    """An inactive plugin updated to a provider with python deps is not selected; no prompt, no deps."""
     from hermes_cli import plugins_cmd
 
     _write_version(world.tree, "2", "model-provider", world.marker)
@@ -192,13 +202,13 @@ def test_unattended_activation_with_python_deps_never_reads_terminal(world, monk
 
     result = plugins_cmd.dashboard_update_user_plugin("quiet")
 
-    assert result["ok"] is False, result
+    assert result["ok"] is True, result
     assert not any("[y/N]" in text for text in written), written
-    assert _version(world.target) == "1"
+    assert _version(world.target) == "2"
 
 
 @pytest.mark.parametrize("world", ["subdir"], indirect=True)
-def test_interactive_reclone_asks_only_for_dependency_preparation(world, monkeypatch):
+def test_interactive_reclone_of_inactive_provider_does_not_ask(world, monkeypatch):
     from hermes_cli.plugins_cmd_update import cmd_update
 
     _write_version(world.tree, "2", "model-provider", world.marker)
@@ -207,12 +217,11 @@ def test_interactive_reclone_asks_only_for_dependency_preparation(world, monkeyp
     _commit(world.origin, "v2")
     written = _terminal(monkeypatch, "n")
 
-    with pytest.raises(SystemExit) as exc:
-        cmd_update("quiet")
-    assert exc.value.code == 1
+    cmd_update("quiet")
+
     output = "".join(written)
-    assert output.count("[y/N]") == 1 and "Prepare these" in output
-    assert _version(world.target) == "1"
+    assert "[y/N]" not in output
+    assert _version(world.target) == "2"
 
 
 @pytest.mark.parametrize("world", ["subdir"], indirect=True)
@@ -221,6 +230,7 @@ def test_reclone_reports_invalid_python_dependencies(world, surface, capsys):
     from hermes_cli import plugins_cmd
     from hermes_cli.plugins_cmd_update import cmd_update
 
+    _enable_plugin(world.home, "quiet")  # active provider -> dependency declaration is parsed
     _write_version(world.tree, "2", "model-provider", world.marker)
     with (world.tree / "plugin.yaml").open("a", encoding="utf-8") as manifest:
         manifest.write("python_dependencies: requests\n")
@@ -241,18 +251,16 @@ def test_reclone_reports_invalid_python_dependencies(world, surface, capsys):
 
 
 @pytest.mark.parametrize("world", ["clone", "subdir"], indirect=True)
-def test_named_update_without_a_terminal_is_refused(world):
-    """``hermes plugins update <name>`` with no terminal (piped, cron) refuses rather than reading an
-    answer from redirected input."""
+def test_named_update_without_a_terminal_applies_inactive_provider_update(world):
+    """No terminal is needed when the update asks nothing: inactive plugin stays inactive."""
     from hermes_cli import plugins_cmd
     from hermes_cli.plugins_cmd_update import update_one
 
     _push_version(world, "2", "model-provider")
 
-    with pytest.raises(plugins_cmd.PluginOperationError, match="in a terminal"):
-        update_one("quiet", world.target, plugins_cmd._console(), interactive=True)
-
-    assert _version(world.target) == "1"
+    assert update_one("quiet", world.target, plugins_cmd._console(), interactive=True)
+    assert _version(world.target) == "2"
+    assert not plugins_cmd._default_on(world.target, "user")
 
 
 @pytest.mark.parametrize("world", ["subdir"], indirect=True)
@@ -300,7 +308,8 @@ def test_unattended_update_that_keeps_a_plugin_inactive_still_applies(world):
 
 @pytest.mark.parametrize("world", ["clone:model-provider", "subdir:model-provider"], indirect=True)
 def test_unattended_update_of_an_already_active_provider_still_applies(world):
-    """A provider plugin that is already on stays on: its update asks nothing new and publishes unattended."""
+    """A provider plugin already named by plugins.enabled stays active: its update asks nothing new
+    and publishes unattended."""
     from hermes_cli import plugins_cmd
 
     _push_version(world, "2", "model-provider")

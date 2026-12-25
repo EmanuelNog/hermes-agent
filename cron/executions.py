@@ -692,6 +692,47 @@ def latest_execution(job_id: str) -> Optional[dict[str, Any]]:
     return rows[0] if rows else None
 
 
+def occurrence_in_flight(
+    job_id: str, occurrence: Optional[str] = None, *, exclude_execution_id: Optional[str] = None,
+) -> bool:
+    """True while a LIVE execution attempt for *job_id* is already in flight.
+
+    With *occurrence* given this is the per-slot guard; with ``None`` it is per-job
+    (any live claimed/running attempt). ``claim_job_for_fire`` refuses a second fire
+    while another live attempt owns the job — even if the ``fire_claim`` row was
+    cleared, overwritten by a stale store save, or aged past its lease while its
+    heartbeat is still alive. Otherwise a concurrent fire would take over the claim
+    and discard the first attempt's result. Dead-owner rows are ignored so the job
+    remains claimable once its owner is proven gone.
+    """
+    from cron.occurrences import scheduled_instant as canonical_instant
+
+    instant = canonical_instant(occurrence) if occurrence is not None else None
+    if occurrence is not None and instant is None:
+        return False
+    with _transaction() as conn:
+        if instant is None:
+            rows = conn.execute(
+                """SELECT id, process_id, pid, process_started_at FROM executions
+                   WHERE job_id=? AND status IN ('claimed','running')""",
+                (str(job_id),),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """SELECT id, process_id, pid, process_started_at FROM executions
+                   WHERE job_id=? AND scheduled_instant=? AND status IN ('claimed','running')""",
+                (str(job_id), instant),
+            ).fetchall()
+    for row in rows:
+        if exclude_execution_id is not None and str(row["id"]) == str(exclude_execution_id):
+            continue
+        if row["process_id"] == _PROCESS_ID:
+            return True
+        if _owner_is_live(int(row["pid"]), row["process_started_at"]):
+            return True
+    return False
+
+
 def live_inflight_execution(job_id: str) -> Optional[dict[str, Any]]:
     """The job's latest attempt while it is still claimed/running under a LIVE owner, else ``None``.
 

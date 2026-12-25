@@ -36,6 +36,7 @@ RUNTIME_FIELDS = frozenset({
     "last_fire_error",
     "last_dispatch",
     "last_failure",
+    "last_claim_loss",
     "failure_streak",
     "last_run_silent",
     "last_delivery",

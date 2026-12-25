@@ -1009,26 +1009,19 @@ _BUNDLED_DEFAULT_ON_KINDS = frozenset({"backend", "platform", "model-provider"})
 
 
 def _default_on(dir_path, source: str) -> bool:
-    """True when a plugin is active without a ``plugins.enabled`` entry (portable ``plugin.json``
-    packages have no kind, so never). Bundled default-on kinds always; a user model provider only
-    where providers/ discovery loads it (``providers._scan_home_layer``): a
-    ``plugins/model-providers/<name>/`` child whose kind is model-provider, or a flat
-    ``plugins/<name>/`` child declaring exactly ``kind: model-provider``. Discovery imports any other
-    ``model-providers/`` child too, but nothing calls its ``register(ctx)``, so it is not on.
+    """True only for a BUNDLED plugin whose kind auto-loads without a ``plugins.enabled`` entry.
+
+    Bundled backends/platforms/model-providers are core-shipped and load by kind. Every
+    user-installed plugin — kind: model-provider included — is opt-in through ``plugins.enabled``
+    like any other user tree (245: one truth for list/show/the loader). Portable ``plugin.json``
+    packages carry no kind, so never default-on.
 
     Entry-point rows store ``module:attr`` in the path slot. That string is not a directory;
     opening it as one is WinError 123 on Windows and aborts the whole plugin list.
     """
     path = Path(dir_path)
-    if not path.is_dir():
+    if not path.is_dir() or source != "bundled":
         return False
-    if source != "bundled":
-        from providers import _declares_model_provider_kind
-        root = _plugins_dir()
-        if path.name.startswith(("_", ".")) or path.parent not in (root, root / "model-providers"):
-            return False
-        if path.parent == root:
-            return _declares_model_provider_kind(path)
     manifest_file = _native_manifest_file(path)
     if manifest_file is None:
         return False
@@ -1036,7 +1029,7 @@ def _default_on(dir_path, source: str) -> bool:
         kind = str(_load_yaml_manifest(manifest_file).get("kind", "standalone")).strip().lower()
     except Exception:
         return False
-    return kind == "model-provider" or (source == "bundled" and kind in _BUNDLED_DEFAULT_ON_KINDS)
+    return kind in _BUNDLED_DEFAULT_ON_KINDS
 
 
 def _scan_level(base: Path, source: str, skip_names: set, prefix: str, depth: int, seen: dict, broken: dict,
@@ -1129,12 +1122,47 @@ def _category_active_names() -> set:
     return {n for n in (_get_current_memory_provider(),) if n}
 
 
+def _enabled_user_plugin_loadable(dir_path, source: str) -> bool:
+    """Whether a user plugin named in ``plugins.enabled`` is reachable by the loader.
+
+    Matches ``providers._scan_home_layer``: nested ``plugins/model-providers/<dir>`` loads a
+    ``kind: model-provider`` (case-insensitive kind); a flat ``plugins/<dir>`` provider loads only
+    with exactly ``kind: model-provider``; a ``kind: model-provider`` outside those slots never loads.
+    Other plugin slots keep PluginManager's gate.
+    """
+    if source not in {"user", "git"} or dir_path is None:
+        return True
+    path = Path(dir_path)
+    if not path.is_dir():
+        return True
+    try:
+        parts = path.resolve().relative_to(_plugins_dir().resolve()).parts
+    except (OSError, ValueError):
+        return True
+    manifest_file = _native_manifest_file(path)
+    kind = ""
+    if manifest_file is not None:
+        try:
+            kind = str(_load_yaml_manifest(manifest_file).get("kind", "standalone")).strip().lower()
+        except Exception:
+            kind = ""
+    if len(parts) == 2 and parts[0] == "model-providers":
+        return kind == "model-provider"
+    if len(parts) == 1:
+        if kind == "model-provider":
+            from providers import _declares_model_provider_kind
+            return _declares_model_provider_kind(path)
+        return True
+    return kind != "model-provider"
+
+
 def _plugin_status(name: str, enabled: set, disabled: set, key: str = "", *, source: str = "",
                    dir_path=None, active: frozenset | set = frozenset(), keys=None) -> str:
     """User-facing activation state for a plugin name or key. Mirrors ``gate_manifest``: an explicit
-    disable wins, then the allow-list, then the activations that need no list entry — bundled
-    backends/platforms and model providers from any source (*source* + *dir_path*) and category-selected providers
-    (*active*, see :func:`_category_active_names`)."""
+    disable wins, then the allow-list (for user plugins, only where the loader reaches the slot),
+    then bundled kinds that auto-load without a list entry; a category-selected live memory provider
+    (*active*, see :func:`_category_active_names`) is enabled. User model-provider plugins follow
+    plugins.enabled like every other user plugin."""
     from hermes_cli.plugin_identity import keyed_identity, plugin_listed
     # The loader's rule (``gate_manifest``): a nested copy's name that is another plugin's exact key (*keys*,
     # every discovered key; a listing passes its own) is not its name.
@@ -1143,7 +1171,9 @@ def _plugin_status(name: str, enabled: set, disabled: set, key: str = "", *, sou
     names = keyed_identity(key or name, name, keys)
     if plugin_listed(names, disabled):
         return "disabled"
-    if plugin_listed(names, enabled) or names & active:
+    if names & active:
+        return "enabled"
+    if plugin_listed(names, enabled) and _enabled_user_plugin_loadable(dir_path, source):
         return "enabled"
     if dir_path is not None and _default_on(dir_path, source):
         return "enabled"

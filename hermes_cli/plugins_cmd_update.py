@@ -66,10 +66,10 @@ def _reclone_plugin_update(target: Path, source: str, previous_revision: object,
     Replacing the tree needs the install core's ``force``; accepting a caution scan is a separate
     decision (*force* / *scan_decision_cb*), the same as the git-pull path. *allow_removed* is the
     install record's saved ``--allow-removed`` exemption; the core re-records it on publication.
-    A re-clone that would turn the installed plugin on asks as a pull does (*interactive*).
+    A re-clone keeps the installed plugin's enabled/disabled selection (plugins.enabled is the one
+    truth for user plugins, model providers included).
     """
     from hermes_cli.plugins_cmd_catalog import _carry_user_files
-    from hermes_cli.plugins_transaction import consent_turning_on
 
     def _before_swap(manifest, tree):
         if surface_gate is not None:
@@ -80,7 +80,6 @@ def _reclone_plugin_update(target: Path, source: str, previous_revision: object,
         default_name = subdir.rstrip("/").rsplit("/", 1)[-1] if subdir else _pc()._repo_name_from_url(git_url)
         if str(manifest.get("name") or default_name) != target.name:
             raise _pc().PluginOperationError("The updated plugin changed its installed name; reinstall it explicitly.")
-        consent_turning_on(target, tree, manifest, interactive=interactive)
         return _carry_user_files(target, tree, None)
 
     new_target, _manifest, _name = _pc()._install_plugin_core(

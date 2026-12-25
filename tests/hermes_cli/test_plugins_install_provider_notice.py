@@ -1,10 +1,9 @@
 """``hermes plugins install`` tells the truth about a provider plugin the operator did not enable.
 
-Provider discovery loads a user plugin whose manifest declares ``kind: model-provider`` without a
-``plugins.enabled`` entry (documented in the model-provider plugin guide), and ``hermes plugins list``
-shows it as enabled. The install line for such a plugin says it is active and how to turn it off,
-instead of "installed but not enabled". Every other plugin, and every enabled install, prints what it
-printed before; nothing is written to ``plugins.disabled``.
+User-installed model-provider plugins are opt-in through ``plugins.enabled`` exactly like every
+other user plugin (245: one truth for list/show/loader), so an install left unenabled reports
+"installed but not enabled", writes nothing to ``plugins.enabled``/``plugins.disabled``, and the
+provider does not load. An enabled install reports the same success as before.
 """
 
 from __future__ import annotations
@@ -59,7 +58,7 @@ def _old_line(name: str) -> str:
     return f"Plugin installed but not enabled. Run `hermes plugins enable {name}` to activate."
 
 
-def _new_line(name: str) -> str:
+def _active_line(name: str) -> str:
     return ("Plugin installed. Provider plugins are active without an entry in plugins.enabled; "
             f"`hermes plugins disable {name}` turns it off.")
 
@@ -71,18 +70,18 @@ def _install(repo: Path, capsys, **flags) -> str:
 
 
 @pytest.mark.parametrize("flags", [{"enable": False}, {"enable": None}, {"enable": None, "no_deps": True}])
-def test_a_provider_plugin_left_unenabled_is_reported_as_active(world, tmp_path, capsys, flags):
+def test_a_provider_plugin_left_unenabled_is_reported_as_not_enabled(world, tmp_path, capsys, flags):
     repo = _git_repo(tmp_path / "src", "noticeprov", provider=True)
     config_before = (world / "config.yaml").read_bytes()
 
     out = _install(repo, capsys, **flags)
 
-    assert _new_line("noticeprov") in out
-    assert "installed but not enabled" not in out
+    assert _old_line("noticeprov") in out
+    assert "Provider plugins are active" not in out
     assert (world / "config.yaml").read_bytes() == config_before  # nothing enabled, nothing disabled
     _clear_provider_caches()
     import providers
-    assert providers.get_provider_profile("noticeprov") is not None  # the line matches what loads
+    assert providers.get_provider_profile("noticeprov") is None  # the line matches what loads
 
 
 def test_an_ordinary_plugin_left_unenabled_prints_the_same_line_as_before(world, tmp_path, capsys):
@@ -98,6 +97,7 @@ def test_a_provider_plugin_listed_in_plugins_disabled_keeps_the_not_enabled_line
     import hermes_yaml as yaml
     config = yaml.safe_load((world / "config.yaml").read_text(encoding="utf-8")) or {}
     config.setdefault("plugins", {})["disabled"] = ["noticeprov"]
+    config["plugins"]["enabled"] = [*config["plugins"].get("enabled", []), "noticeprov"]
     (world / "config.yaml").write_text(yaml.safe_dump(config), encoding="utf-8")
     repo = _git_repo(tmp_path / "src", "noticeprov", provider=True)
 

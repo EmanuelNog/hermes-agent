@@ -99,6 +99,10 @@ def finish_completed_run(d, fire_owner: Optional[str], execution_id: str, *, rec
     marked = scheduler.self_removal_delivery_allowed(job["id"]) or scheduler.mark_job_run(
         job["id"], d.success, d.error, **mark_kwargs)
     if fire_owner is not None and not marked:
+        from cron.fire_claim_loss import record_lost_claim_status
+        record_lost_claim_status(
+            job, "Fire claim ownership lost before terminal completion.",
+            expected_owner=fire_owner, execution_id=execution_id)
         scheduler.finish_execution(
             execution_id, success=False,
             error="Fire claim ownership lost before terminal completion.")

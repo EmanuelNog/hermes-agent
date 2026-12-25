@@ -103,7 +103,7 @@ def _write_release(plugin: Path, version: int) -> None:
 def installation(tmp_path):
     home = tmp_path / "home"
     home.mkdir()
-    (home / "config.yaml").write_text("plugins:\n  isolation: in-process\n", encoding="utf-8")
+    (home / "config.yaml").write_text("plugins:\n  enabled: [snapshot-demo]\n  isolation: in-process\n", encoding="utf-8")
     plugin = home / "plugins" / "snapshot-demo"
     _write_release(plugin, 1)
     os_temp = tmp_path / "os-temp"

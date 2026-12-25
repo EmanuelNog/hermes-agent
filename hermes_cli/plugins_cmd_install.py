@@ -731,13 +731,11 @@ def _announce_source(identifier: str, console, *, brief: bool) -> tuple[Optional
 
 
 def _not_enabled_notice(target: Path, installed_name: str) -> str:
-    """The install outcome line when the operator did not enable *installed_name*. Provider discovery
-    loads a provider plugin without a ``plugins.enabled`` entry (``providers._scan_home_layer``), so
-    for one it does not skip via ``plugins.disabled`` the line says it is active and how to turn it off."""
-    from providers import _plugin_disabled
-    if _pc()._default_on(target, "user") and not _plugin_disabled(target):
-        return (f"[dim]Plugin installed. Provider plugins are active without an entry in plugins.enabled; "
-                f"`hermes plugins disable {installed_name}` turns it off.[/dim]")
+    """The install outcome line when the operator did not enable *installed_name*.
+
+    Every user plugin (model providers included) is opt-in through ``plugins.enabled`` (245), so
+    an install without an enable entry never claims the plugin is already active.
+    """
     return (f"[dim]Plugin installed but not enabled. "
             f"Run `hermes plugins enable {installed_name}` to activate.[/dim]")
 
@@ -801,7 +799,6 @@ def cmd_install(
 
     from pm.workspace import enabled_plugin_dirs
 
-    was_active = {path.resolve() for path in enabled_plugin_dirs()}
     from hermes_cli.observability.shared_metrics.install_origin import install_origin
 
     try:
@@ -818,12 +815,10 @@ def cmd_install(
             f"plugin.json, or __init__.py. It may not be a valid Hermes plugin.")
     _prompt_plugin_env_vars(installed_manifest, console)
 
-    # Active replacements (and default-on model providers) settled consent against the staged tree
-    # before PM prepared or published it. Do not present a second, ineffective veto.
-    from providers import _plugin_disabled
+    # Active replacements settled consent against the staged tree before PM prepared or published
+    # it. Do not present a second, ineffective veto. Every user plugin is opt-in via plugins.enabled.
     active_after = target.resolve() in enabled_plugin_dirs()
-    is_default_on_provider = _pc()._default_on(target, "user") and not _plugin_disabled(target)
-    already_active = active_after and (target.resolve() in was_active or not is_default_on_provider)
+    already_active = active_after
     should_enable = False if no_deps else enable
     if no_deps:
         console.print("[dim]--no-deps: skipping dependency consent; the plugin stays disabled.[/dim]")
@@ -832,7 +827,7 @@ def cmd_install(
     # context engines and skills, and a hook's docstring may name MemoryProvider.
     from plugins.memory import _defines_memory_provider
     is_memory_provider = _defines_memory_provider(target)
-    if should_enable is None and not already_active and not is_default_on_provider:
+    if should_enable is None and not already_active:
         should_enable = _pc()._is_tty() and _pc()._ask_yes(
             f"  Use '{installed_name}' as the memory provider now? [y/N]: " if is_memory_provider
             else f"  Enable '{installed_name}' now? [y/N]: ")

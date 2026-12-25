@@ -549,6 +549,64 @@ def _relaunch_target(root: Path, python: Path, *, same: bool) -> Path | None:
     return python
 
 
+def _launched_from_project_venv(root: Path) -> bool:
+    """Whether this process's interpreter belongs to one of the checkout's own venvs.
+
+    A process launched through ``<checkout>/.venv/bin/python`` (the layout a developer or a
+    smoke test uses) or a committed generation's venv already runs on an interpreter whose
+    site-packages carries the dependencies (ruamel, pytest, ...). Re-execing it into the bare
+    PM store Python loses that at ``-I`` before ``hermes_bootstrap`` can activate anything, so
+    ``python -c 'import agent.agent_init'`` died on ruamel (chk-q1lug).
+    """
+    import sys
+
+    from pm import environments
+
+    try:
+        prefix = Path(sys.prefix).resolve()
+    except OSError:
+        return False
+    candidates = []
+    try:
+        candidates.append(environments.committed_venv(root))
+    except (RuntimeError, OSError):
+        pass
+    try:
+        candidates.append(environments.base_venv(root))
+    except (RuntimeError, OSError):
+        pass
+    for venv in candidates:
+        if venv is None:
+            continue
+        try:
+            if Path(venv).resolve() == prefix:
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def _relaunch_python(root: Path, store_python: Path) -> Path:
+    """The interpreter a launch must (re)exec into.
+
+    A launch from one of the checkout's own venvs resolves the dependency environment's
+    interpreter (the committed generation when present, else the base venv) rather than the
+    bare store Python; a foreign interpreter keeps the store-Python contract. The target must
+    exist — a missing generation path must never replace a working store interpreter.
+    """
+    if not _launched_from_project_venv(root):
+        return store_python
+    from pm.environments import project_python
+
+    try:
+        candidate = project_python(root)
+        if candidate.is_file():
+            return candidate
+    except (RuntimeError, OSError):
+        pass
+    return store_python
+
+
 # install root -> the currency verdict this launch computed before activation. check_runtime consumes
 # it instead of recomputing the same stamp a second later in the same process. It is dropped before
 # maintenance that may change what is current can run (the owed update tail, boot bootstrap's
@@ -726,6 +784,16 @@ def prepare_launch(project_root: Path, argv: list[str]) -> Path | None:
     if owner is not None:
         return _prepare_borrowed_launch(root, owner, current=current)
     pending = completion_pending_path(root)
+    if current and pending.is_file() and _tree_matches_completed_stamp(root):
+        # The clean tree is exactly the one the completed stamp records and the marker
+        # predates that stamp, so the completion it asks for already happened (a later
+        # install, or a hand-repaired tree whose finish-update rewrote the stamp). Clear
+        # the marker and the attempt count even past COMPLETION_RETRY_MAX_ATTEMPTS:
+        # otherwise every launch announces "could not be finished automatically (N
+        # attempts)" forever, because _may_retry_completion short-circuits before
+        # _finish_source_update's tree check — the only place that discharges it.
+        clear_completion(root)
+        pending = completion_pending_path(root)
     owed_to_cli = current and pending.is_file() and _supervised_child()
     if not _may_retry_completion(root, command, current=current):
         if not current:
@@ -770,6 +838,7 @@ def prepare_launch(project_root: Path, argv: list[str]) -> Path | None:
     python = resolve_store_python(root)
     if python is None:
         raise RuntimeError("source update has no managed Python; run `hermes pm install`")
+    python = _relaunch_python(root, python)
     # Lexical identity, never resolve(): PM spells the store path through
     # HERMES_HOME (which may carry '..') while sys.executable arrives
     # normalized, so a raw compare re-execs every child forever (#122513). A
@@ -830,6 +899,7 @@ def _prepare_borrowed_launch(root: Path, owner: Path, *, current: bool) -> Path 
     python = resolve_store_python(root)
     if python is None:
         raise RuntimeError("source update has no managed Python; run `hermes pm install`")
+    python = _relaunch_python(root, python)
     same = os.path.normcase(os.path.abspath(python)) == os.path.normcase(os.path.abspath(sys.executable))
     return python if not current or not same else None
 

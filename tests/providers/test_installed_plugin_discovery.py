@@ -51,6 +51,7 @@ def test_flat_installed_model_provider_plugins_are_discovered_alongside_nested_o
                   manifest='name: installed-acp\nkind: "model-provider"\n')
     _write_plugin(hermes_home / "plugins" / "model-providers" / "nested-acp", name="nested-acp",
                   manifest="name: nested-acp\nkind: model-provider\n")
+    (hermes_home / "config.yaml").write_text("plugins:\n  enabled: [installed-acp, nested-acp]\n", encoding="utf-8")
     from providers import get_provider_profile
 
     assert get_provider_profile("installed-acp").base_url == "acp://installed-acp"
@@ -100,7 +101,8 @@ def test_a_disabled_nested_provider_stays_off_when_its_manifest_does_not_parse(h
 def test_disabled_plugins_are_never_imported_or_registered(hermes_home):
     # Flat install keys by manifest name; legacy layout keys as model-providers/<dir> (#137671).
     (hermes_home / "config.yaml").write_text(
-        "plugins:\n  disabled:\n    - installed-acp\n    - model-providers/nested-acp\n", encoding="utf-8")
+        "plugins:\n  enabled: [installed-acp, kept-acp, nested-acp]\n  disabled:\n"
+        "    - installed-acp\n    - model-providers/nested-acp\n", encoding="utf-8")
     _write_plugin(hermes_home / "plugins" / "installed-acp", name="installed-acp",
                   manifest='name: installed-acp\nkind: "model-provider"\n')
     _write_plugin(hermes_home / "plugins" / "kept-acp", name="kept-acp",
@@ -137,13 +139,13 @@ def test_enabling_a_disabled_plugin_finds_it_without_touching_the_plugin_dirs(he
 
     monkeypatch.setattr(providers, "_PLUGIN_DIR_STAMP_TTL_SECONDS", 0.0)
     config = hermes_home / "config.yaml"
-    config.write_text("plugins:\n  disabled:\n    - installed-acp\n", encoding="utf-8")
+    config.write_text("plugins:\n  enabled: []\n  disabled:\n    - installed-acp\n", encoding="utf-8")
     _write_plugin(hermes_home / "plugins" / "installed-acp", name="installed-acp",
                   manifest="name: installed-acp\nkind: model-provider\n")
     settled = time.time() - 60
     os.utime(hermes_home / "plugins", (settled, settled))
     assert providers.get_provider_profile("installed-acp") is None
 
-    config.write_text("plugins:\n  disabled: []\n", encoding="utf-8")
+    config.write_text("plugins:\n  enabled: [installed-acp]\n  disabled: []\n", encoding="utf-8")
 
     assert providers.get_provider_profile("installed-acp").base_url == "acp://installed-acp"
