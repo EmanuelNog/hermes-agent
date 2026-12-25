@@ -23,7 +23,13 @@ def tmp_cron_dir(tmp_path, monkeypatch):
 
 
 def _jobs_json(tmp_path) -> str:
-    return (tmp_path / "cron" / "jobs.json").read_text(encoding="utf-8")
+    """Every persisted cron-store file (definitions + machine-local run-state sidecar)."""
+    cron = tmp_path / "cron"
+    texts = [(cron / "jobs.json").read_text(encoding="utf-8")]
+    runtime = cron / "jobs.runtime.json"
+    if runtime.exists():
+        texts.append(runtime.read_text(encoding="utf-8"))
+    return "\n".join(texts)
 
 
 def test_failed_run_error_is_redacted_in_jobs_json(tmp_cron_dir):

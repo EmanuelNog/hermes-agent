@@ -2815,13 +2815,16 @@ def _record_fire_ownership_lost(
     from cron.unreachable_retry import is_retry_run
     job_id = job["id"]
     if fire_owner is not None and heartbeat_fire_claim(job_id, expected_owner=fire_owner):
-        mark_job_run(
+        marked = mark_job_run(
             job_id, False, _OWNERSHIP_LOST_INTERRUPTED, expected_fire_owner=fire_owner,
             **({"ladder_rung": True} if is_retry_run(job) else {}),
         )
-        finish_execution(execution_id, success=False, error=_OWNERSHIP_LOST_INTERRUPTED)
-    else:
-        record_discarded_result(job, execution_id)
+        if marked:
+            finish_execution(execution_id, success=False, error=_OWNERSHIP_LOST_INTERRUPTED)
+            return
+        # The claim moved between the validation and the terminal write: this is discarded
+        # work after all; fall through so the incident opens and the occurrence is retried.
+    record_discarded_result(job, execution_id, fire_owner=fire_owner)
 
 
 def _compose_run_delivery(
@@ -3215,6 +3218,15 @@ def _run_one_job_body(
         _identity_token = _start_owned_run(job, execution_id)
         if _identity_token is None:
             logger.warning("Cron job %s lost execution ownership before start; skipping", job["id"])
+            # The attempt is over even though it never ran: close its ledger row when this
+            # process still owns it so a claimed run never leaves a non-terminal row behind.
+            try:
+                finish_execution(
+                    execution_id, success=False,
+                    error="Execution ownership lost before start; the attempt did not run.")
+            except Exception as ledger_err:
+                logger.warning("Job '%s': failed to close unstarted execution %s: %s",
+                               job["id"], execution_id, ledger_err)
             return True
 
         # Bind the firing profile's COMPLETE terminal policy for this fire — agent build, run, delivery

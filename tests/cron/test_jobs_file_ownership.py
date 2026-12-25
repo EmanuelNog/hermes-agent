@@ -49,6 +49,7 @@ class TestSaveJobsOwnershipPreservation:
         rewrite must chown the new file back to that owner."""
         jobs.save_jobs([{"id": "seed", "prompt": "hello"}])
         jobs_file = cron_store / "jobs.json"
+        runtime_file = jobs._current_cron_store().runtime_file
         assert jobs_file.exists()
 
         chown_calls = []
@@ -68,7 +69,7 @@ class TestSaveJobsOwnershipPreservation:
 
         def fake_stat(path, *a, **k):
             result = real_stat(path, *a, **k)
-            if str(path) == str(jobs_file):
+            if str(path) in (str(jobs_file), str(runtime_file)):
                 return _FakeStat(result)
             return result
 
@@ -81,9 +82,13 @@ class TestSaveJobsOwnershipPreservation:
 
         jobs.save_jobs([{"id": "seed", "prompt": "updated"}])
 
-        assert chown_calls == [(str(jobs_file), 1000, 1000)], (
-            "root rewrite must hand jobs.json back to the previous owner "
-            "(uid/gid 1000) instead of leaving it root:600 (#68483)"
+        assert chown_calls == [
+            (str(jobs._current_cron_store().runtime_file), 1000, 1000),
+            (str(jobs_file), 1000, 1000),
+        ], (
+            "root rewrite must hand jobs.json (and its runtime-state sidecar) back to the "
+            "previous owner (uid/gid 1000) instead of leaving them root:600 (#68483): "
+            f"{chown_calls}"
         )
 
 

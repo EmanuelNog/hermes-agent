@@ -12,7 +12,7 @@ the CAS token every heartbeat, fence and owner-fenced terminal write keys on, st
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Any, Optional
 
 from cron.cancellation import finish_lost_execution
 from cron.jobs import _hermes_now, _machine_id, _under_fire_fence, _with_job, save_jobs
@@ -54,15 +54,95 @@ def adopt_worker_fire_claim(job: dict[str, Any], execution_id: str) -> bool:
     return False
 
 
-def record_discarded_result(job: dict[str, Any], execution_id: str) -> None:
+def _rearm_discarded_occurrence(
+    job: dict[str, Any], execution_id: str, fire_owner: Optional[str],
+) -> bool:
+    """Make the occurrence whose result was discarded due again so the scheduler retries it.
+
+    Called after a genuine claim loss (not an operator cancel). Absent a retry, the tick had
+    already advanced ``next_run_at`` past the lost occurrence, so the result was simply dropped.
+    Bounded to ONE retry per occurrence (marker survives until a terminal run books the job) and
+    skipped while another live owner holds the job's fire claim, so a replacement run is never
+    duplicated."""
+    from cron.constants import FIRE_CLAIM_TTL_SECONDS
+    from cron.jobs import _claim_is_live, _parse_aware, _with_job, save_jobs
+
+    job_id = str(job.get("id") or "")
+    if not job_id:
+        return False
+    now = _hermes_now()
+    slot = job.get("_scheduled_instant")
+    if not isinstance(slot, str) or _parse_aware(slot) is None:
+        dispatch = job.get("last_dispatch")
+        slot = dispatch.get("scheduled_at") if isinstance(dispatch, dict) else None
+    if not isinstance(slot, str) or _parse_aware(slot) is None:
+        if job.get("manual_run_at"):
+            return False  # an off-tick manual fire has no scheduled occurrence to retry
+        slot = now.isoformat()
+
+    def apply(jobs, _i, stored):
+        if stored.get("schedule", {}).get("kind") not in {"cron", "interval"}:
+            return False
+        if not stored.get("enabled", True) or stored.get("state") in {
+            "completed", "error", "paused",
+        } or stored.get("paused_at"):
+            return False
+        repeat = stored.get("repeat") or {}
+        times = repeat.get("times")
+        if times is not None and times > 0 and int(repeat.get("completed") or 0) >= times:
+            return False
+        claim = stored.get("fire_claim")
+        if isinstance(claim, dict) and claim.get("by"):
+            if fire_owner and str(claim.get("by")) == str(fire_owner):
+                stored["fire_claim"] = None
+            elif _claim_is_live(claim, now, FIRE_CLAIM_TTL_SECONDS):
+                logger.warning(
+                    "Job '%s': discarded occurrence %s has another live fire claim (%s); "
+                    "leaving its outcome to the replacement owner",
+                    job_id, slot, claim.get("by"))
+                return False
+        elif claim is not None:
+            stored["fire_claim"] = None
+        marker = stored.get("claim_loss_retry")
+        if isinstance(marker, dict) and marker.get("slot") == slot:
+            logger.warning(
+                "Job '%s': occurrence %s lost its fire claim again; not retrying it twice",
+                job_id, slot)
+            return False
+        current_next = stored.get("next_run_at")
+        current_dt = _parse_aware(current_next) if isinstance(current_next, str) else None
+        retry_dt = _parse_aware(slot)
+        if current_dt is not None and retry_dt is not None and current_dt <= retry_dt:
+            return False  # already at/before the discarded slot (a retry is pending)
+        stored["next_run_at"] = slot
+        stored["claim_loss_retry"] = {"slot": slot, "at": now.isoformat()}
+        save_jobs(jobs)
+        logger.warning(
+            "Job '%s': re-armed next_run_at to %s so the fire-claim-lost occurrence is retried",
+            job_id, slot)
+        return True
+
+    return bool(_with_job(job_id, apply, False))
+
+
+def record_discarded_result(
+    job: dict[str, Any], execution_id: str, *, fire_owner: Optional[str] = None,
+) -> None:
     """Close a finished run whose claim moved to another owner, so its result was thrown away.
 
     Lost completed work opens an incident (it auto-resolves on the next success); otherwise the
     loss shows only in the executions ledger. An operator cancel (job removed mid-run, which
-    also drops the claim) is booked as ``cancelled`` and is not a loss."""
+    also drops the claim) is booked as ``cancelled`` and is not a loss. A genuine loss also
+    re-arms the occurrence so the scheduler retries it instead of silently dropping the slot."""
     from cron import scheduler
 
     error = "Fire claim ownership lost; stale result was discarded."
     record = finish_lost_execution(execution_id, error)
     if not (record and record.get("status") == "cancelled"):
         scheduler._upsert_incident_for_failure(job, error)
+        try:
+            _rearm_discarded_occurrence(job, execution_id, fire_owner)
+        except Exception:
+            logger.warning(
+                "Job '%s': failed to re-arm occurrence for retry after claim loss",
+                job.get("id"), exc_info=True)

@@ -42,6 +42,7 @@ from cron.jobs_normalize import (
     _normalize_job_optional_text, _normalize_owner_env, drop_default_mark_on_tool_edit,
 )
 from cron import jobs_time
+from cron.job_runtime_state import merge_jobs as _merge_runtime_jobs, split_jobs as _split_runtime_jobs
 from cron.scheduler_ownership import _claim_owner_is_dead
 from cron import extra_fire, jobs_error_text, store_health
 from typing import Optional, Dict, List, Any, Callable, Set, Tuple, Union, Collection
@@ -128,6 +129,10 @@ class _CronStorePaths:
     cron_dir: Path
     jobs_file: Path
     output_dir: Path
+
+    @property
+    def runtime_file(self) -> Path:
+        return self.cron_dir / "jobs.runtime.json"
 
     @classmethod
     def for_dir(cls, cron_dir: Path) -> "_CronStorePaths":
@@ -1386,8 +1391,29 @@ def _parse_jobs_file(jobs_file: Path) -> tuple[Any, bool]:
         return json.loads(raw, strict=False), True
 
 
+def _load_runtime_states() -> dict[str, dict[str, Any]]:
+    """Machine-local run state sidecar (cron/jobs.runtime.json); unreadable -> {} (never fatal)."""
+    path = _current_cron_store().runtime_file
+    if not path.exists():
+        return {}
+    try:
+        with open(path, "r", encoding="utf-8-sig") as fh:
+            data = json.load(fh)
+    except Exception:
+        logger.warning("Ignoring unreadable cron runtime state %s", path)
+        return {}
+    states = data.get("jobs") if isinstance(data, dict) else None
+    if not isinstance(states, dict):
+        return {}
+    return {str(key): value for key, value in states.items() if isinstance(value, dict)}
+
+
+def _merge_runtime_states_into(jobs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return _merge_runtime_jobs(jobs, _load_runtime_states())
+
+
 def load_jobs() -> list[dict[str, Any]]:
-    """Load all jobs from storage."""
+    """Load all jobs from storage (definitions from jobs.json + local runtime state sidecar)."""
     jobs_file = _current_cron_store().jobs_file
     ensure_dirs()
     # Stamp BEFORE reading (fail-safe, see _record_load_stamp): a racing write then forces the
@@ -1443,6 +1469,7 @@ def load_jobs() -> list[dict[str, Any]]:
         notes.append(f"Skipping {len(junk)} non-object entr{'y' if len(junk) == 1 else 'ies'} in jobs.json (types: {', '.join(sorted({type(j).__name__ for j in junk}))})")
         jobs = [j for j in jobs if isinstance(j, dict)]
         repair = repair or "non-object entries dropped"
+    jobs = _merge_runtime_states_into(jobs)
     for job in jobs:
         # A hand-edited "completed" that is not a non-negative int (null, "2", 1.0, -5, Infinity)
         # would crash every counter reader (None += 1, "2" + 1), render as "None/3" / "2.0/3", or
@@ -1529,6 +1556,7 @@ def _unmerged_disk_jobs(
     if disk_jobs is None:
         raise RuntimeError(
             f"Cron database corrupted; refusing to overwrite {_current_cron_store().jobs_file}")
+    disk_jobs = _merge_runtime_states_into(disk_jobs)
     seen = {str(j["id"]) for j in jobs if isinstance(j, dict) and j.get("id")}
     seen |= {str(i) for i in (removed_ids or ()) if i}
     recovered: list[dict[str, Any]] = []
@@ -1566,19 +1594,65 @@ def _unlink_quiet(path: Optional[str]) -> None:
 
 
 def _stage_jobs_payload(jobs_file: Path, jobs: list[dict[str, Any]]) -> str:
-    """Serialize the store payload to a fsynced temp file beside the resolved *jobs_file*; return its path."""
+    """Serialize the jobs.json DEFINITIONS payload (runtime fields stripped) to a fsynced temp
+    file beside the resolved *jobs_file*; return its path."""
+    definitions, _states = _split_runtime_jobs(jobs)
     fd, tmp_path = mkstemp_beside(jobs_file, suffix=".tmp", prefix=".jobs_")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(
-                {"jobs": jobs, "updated_at": _hermes_now().isoformat()},
-                f, indent=2, ensure_ascii=False)
+            json.dump({"jobs": definitions}, f, indent=2, ensure_ascii=False)
+            f.write("\n")
             f.flush()
             os.fsync(f.fileno())
     except BaseException:
         _unlink_quiet(tmp_path)
         raise
     return tmp_path
+
+
+def _stage_runtime_payload(runtime_file: Path, states: dict[str, dict[str, Any]]) -> str:
+    """Serialize the machine-local run-state sidecar to a fsynced temp file beside it."""
+    fd, tmp_path = mkstemp_beside(runtime_file, suffix=".tmp", prefix=".jobs_runtime_")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(
+                {"jobs": states, "updated_at": _hermes_now().isoformat()},
+                f, indent=2, ensure_ascii=False)
+            f.write("\n")
+            f.flush()
+            os.fsync(f.fileno())
+    except BaseException:
+        _unlink_quiet(tmp_path)
+        raise
+    return tmp_path
+
+
+def _replace_runtime_state(
+    runtime_file: Path, states: dict[str, dict[str, Any]], *, fallback_stat: Any = None,
+) -> None:
+    """Atomically write the run-state sidecar, keeping its 0600 mode and existing ownership
+    (falling back to jobs.json's previous owner for a first write)."""
+    stat_before = None
+    with contextlib.suppress(OSError):
+        stat_before = os.stat(runtime_file)
+    if stat_before is None:
+        stat_before = fallback_stat
+    tmp_path = _stage_runtime_payload(runtime_file, states)
+    try:
+        replaced = Path(atomic_replace(tmp_path, runtime_file))
+        tmp_path = None
+        fsync_directory(replaced.parent)
+        _secure_file(runtime_file)
+        _preserve_file_ownership(runtime_file, stat_before)
+    finally:
+        _unlink_quiet(tmp_path)
+
+
+def _payload_matches_disk(tmp_path: str, jobs_file: Path) -> bool:
+    try:
+        return jobs_file.read_bytes() == Path(tmp_path).read_bytes()
+    except OSError:
+        return False
 
 
 _SAVE_JOBS_MERGE_ATTEMPTS = 5
@@ -1590,8 +1664,14 @@ def _save_jobs_unlocked(
 ):
     """Save all jobs; caller must hold _jobs_lock(). ``removed_ids`` = intentional deletes;
     ``replace=True`` skips the shrink-merge guard and the corrupt-store refusal (wholesale
-    rewrite for tests, disaster recovery and load_jobs' auto-repair of unmergeable shapes)."""
-    jobs_file = _current_cron_store().jobs_file
+    rewrite for tests, disaster recovery and load_jobs' auto-repair of unmergeable shapes).
+
+    Definitions go to jobs.json (rewritten only when they actually change) and machine-local
+    run state to jobs.runtime.json beside it, so scheduler ticks never dirty the tracked file.
+    """
+    store = _current_cron_store()
+    jobs_file = store.jobs_file
+    runtime_file = store.runtime_file
     ensure_dirs()
     # Owner snapshot BEFORE replace so a root writer can hand the file back to the gateway user.
     _stat_before = None
@@ -1616,12 +1696,20 @@ def _save_jobs_unlocked(
                 _unlink_quiet(tmp_path)
                 tmp_path = None
                 continue
-            # fsync the directory the rename actually landed in (atomic_replace resolves symlinks).
-            replaced = Path(atomic_replace(tmp_path, jobs_file))
-            tmp_path = None
-            fsync_directory(replaced.parent)
-            _secure_file(jobs_file)
-            _preserve_file_ownership(jobs_file, _stat_before)
+            _definitions, states = _split_runtime_jobs(jobs)
+            _replace_runtime_state(runtime_file, states, fallback_stat=_stat_before)
+            if _payload_matches_disk(tmp_path, jobs_file):
+                # Definitions unchanged (e.g. a runtime-only tick): leave the tracked file's
+                # bytes AND mtime untouched so git stays clean.
+                _unlink_quiet(tmp_path)
+                tmp_path = None
+            else:
+                # fsync the directory the rename actually landed in (atomic_replace resolves symlinks).
+                replaced = Path(atomic_replace(tmp_path, jobs_file))
+                tmp_path = None
+                fsync_directory(replaced.parent)
+                _secure_file(jobs_file)
+                _preserve_file_ownership(jobs_file, _stat_before)
             # Invalidate (never refresh) the stamp: a refresh would let a nested save certify disk
             # against an OUTER caller's stale payload. Later saves take the full merge (fail-safe).
             _record_load_stamp(None)
@@ -2420,6 +2508,8 @@ def _record_run_outcome(
     job["last_run_silent"] = bool(silent)
     job.pop("manual_run_at", None)
     job.pop("manual_run_restore_at", None)
+    # A claimed occurrence's claim-loss retry marker is cleared once any terminal run lands.
+    job.pop("claim_loss_retry", None)
     # The transient manual-run context is single-fire: the run that just completed consumed it.
     job.pop("manual_run_prompt", None)
     delivery_failed = isinstance(delivery_error, str) and bool(delivery_error.strip())
@@ -2763,6 +2853,16 @@ def claim_job_for_fire(
     def apply(jobs, _i, job):
         if is_terminal_job(job) and not _is_recoverable_error_job(job):
             return False
+        # Machine ownership is enforced at the claim CAS too: a shared store is ticked by every
+        # host, and a foreign host must not claim/advance a job its ``owner_env`` excludes even
+        # through external-provider or manual paths (the due scan gate skips it first).
+        from cron.occurrences import owner_env_refusal
+
+        if refusal := owner_env_refusal(job):
+            logger.warning(
+                "Job '%s' (%s): fire claim refused — %s",
+                job.get("name", job_id), job_id, refusal)
+            return False
         # Both enabled and pause markers must clear — a half-paused record must not claim. ``force``
         # (Trigger-now on a paused job) bypasses the gate and atomically resumes the job below.
         if not force and not is_job_runnable(job):
@@ -2933,7 +3033,10 @@ class _DueScan:
 def _normalize_due_scan_records(raw_jobs: list[dict[str, Any]]) -> bool:
     """Repair malformed store records in place BEFORE the due scan keys off them: a missing ``id``
     (older writers used ``job_id``), non-dict ``schedule``, or non-ISO timestamp used to abort the
-    whole scan before save_jobs(), freezing the scheduler in a fast-forward loop."""
+    whole scan before save_jobs(), freezing the scheduler in a fast-forward loop. Also fills an
+    omitted ``repeat.completed`` (0) and drops a stray ``last_run_silent`` left without
+    ``last_run_at``: records written by a partial/definition sync otherwise keep an incomplete
+    shape no scheduler counter or display path expects."""
     changed = False
     for rj in raw_jobs:
         if not rj.get("id"):
@@ -2947,6 +3050,16 @@ def _normalize_due_scan_records(raw_jobs: list[dict[str, Any]]) -> bool:
             if value is not None and _parse_aware(value) is None:
                 rj.pop(key, None)  # the "no next_run_at" path recomputes
                 changed = True
+        rep = rj.get("repeat")
+        if rep is None:
+            rj["repeat"] = {"times": None, "completed": 0}
+            changed = True
+        elif isinstance(rep, dict) and "completed" not in rep:
+            rep["completed"] = 0
+            changed = True
+        if "last_run_silent" in rj and not rj.get("last_run_at"):
+            rj.pop("last_run_silent", None)
+            changed = True
     return changed
 
 
@@ -2970,27 +3083,113 @@ def _self_disable_half_paused(job: dict[str, Any], scan: _DueScan) -> None:
     scan.needs_save = True
 
 
+def _last_known_run_at(job: dict[str, Any], zone: Optional[Any] = None) -> Optional[datetime]:
+    """Latest evidence of a previous run/slot for *job*: ``last_run_at``, the last dispatched
+    slot, or this job's newest real (non-missed) execution row. Used to recover a missing
+    ``next_run_at`` from the schedule's own history instead of recomputing from *now*."""
+    candidates: list[datetime] = []
+    for value in (
+        job.get("last_run_at"),
+        (job.get("last_dispatch") or {}).get("scheduled_at")
+        if isinstance(job.get("last_dispatch"), dict) else None,
+    ):
+        value_dt = _parse_aware(value, zone) if isinstance(value, str) and value else None
+        if value_dt is not None:
+            candidates.append(value_dt)
+    job_id = str(job.get("id") or "")
+    if job_id:
+        try:
+            from cron.executions import latest_execution
+            record = latest_execution(job_id)
+        except Exception:
+            record = None
+        if isinstance(record, dict) and record.get("status") != "missed":
+            for key in ("scheduled_instant", "finished_at", "claimed_at"):
+                value = record.get(key)
+                value_dt = _parse_aware(value, zone) if isinstance(value, str) and value else None
+                if value_dt is not None:
+                    candidates.append(value_dt)
+                    break
+    return max(candidates) if candidates else None
+
+
 def _recover_missing_next_run(job: dict[str, Any], scan: _DueScan) -> Optional[str]:
     """Recompute and persist a missing ``next_run_at``; None when unrecoverable. One-shots use the
     grace window; recurring jobs get here after a direct jobs.json edit bypassed add_job() or a
     transient croniter ImportError left them in state 'error' (#127182) — re-armed ones go back
-    to 'scheduled', otherwise they would be silently skipped forever."""
+    to 'scheduled', otherwise they would be silently skipped forever.
+
+    Recurring recovery anchors on the last known run/dispatch slot and computes the next
+    occurrence AFTER it (never from *now*, which for a weekly expression silently skips the
+    current week). A due candidate still inside grace is recovered as-is so it fires late; a
+    stale candidate is handled by the job's catch-up policy, and when catch-up is off the skipped
+    slot is logged explicitly and booked as missed."""
     schedule = job.get("schedule", {})
     kind = schedule.get("kind")
     zone = jobs_time.zone_for_job(job)
     recovered_next = _recoverable_oneshot_run_at(
         schedule, scan.now, last_run_at=job.get("last_run_at"), zone=zone)
     recovery_kind = "one-shot" if recovered_next else None
+    skipped_slot: Optional[str] = None
+    anchor_desc = ""
     if not recovered_next and kind in {"cron", "interval"}:
-        recovered_next = compute_next_run(
-            schedule, scan.now.isoformat(), timezone=job.get("timezone"))
-        if recovered_next:
+        anchor = _last_known_run_at(job, zone)
+        if anchor is not None:
+            anchor_desc = f"; anchored on last known run {anchor.isoformat()}"
+        elif kind == "cron" and (cadence := _schedule_cadence_seconds(schedule)):
+            # No stored history: step back one cadence from now so the due slot at-or-before
+            # now is still recovered instead of jumping to the next period after now.
+            anchor = scan.now - timedelta(seconds=cadence)
+            anchor_desc = f"; anchored one period back from now ({anchor.isoformat()})"
+        base = anchor.isoformat() if anchor is not None else scan.now.isoformat()
+        candidate = compute_next_run(schedule, base, timezone=job.get("timezone"))
+        if candidate:
             recovery_kind = kind
+            candidate_dt = _parse_aware(candidate, zone)
+            grace = _compute_grace_seconds(schedule, job.get("grace_minutes"))
+            stale = (
+                candidate_dt is not None
+                and _instant_after(scan.now, candidate_dt)
+                and _elapsed_seconds(scan.now, candidate_dt) > grace
+            )
+            if stale:
+                from cron.missed_runs import (
+                    _MAX_COUNTED_SLOTS, _book_missed, count_missed_slots, job_catches_up,
+                )
+
+                if job_catches_up(job):
+                    # Due scan fast-forwards and fires one catch-up (or books the gap).
+                    recovered_next = candidate
+                    anchor_desc += "; due slot beyond grace, catch-up policy will run once"
+                else:
+                    next_future = compute_next_run(
+                        schedule, scan.now.isoformat(), timezone=job.get("timezone"))
+                    if next_future:
+                        skipped_slot = candidate
+                        missed = count_missed_slots(
+                            schedule, candidate, scan.now, timezone=job)
+                        capped = missed >= _MAX_COUNTED_SLOTS
+                        scan.on_saved.append(lambda job=job: record_cron_missed(job))
+                        scan.on_saved.append(lambda job=job, first=candidate, count=missed,
+                                                   nxt=next_future, capped=capped: _book_missed(
+                            job, count, first,
+                            f"skipped, catch-up off; next run {nxt}", capped=capped))
+                        recovered_next = next_future
+            else:
+                recovered_next = candidate
     if not recovered_next:
         return None
-    logger.info(
-        "Job '%s' had no next_run_at; recovering %s run at %s",
-        job.get("name", job.get("id", "?")), recovery_kind, recovered_next)
+    if skipped_slot:
+        logger.info(
+            "Job '%s' had no next_run_at; recovering %s run at %s "
+            "(picked %s; skipped stale slot %s, catch-up off%s)",
+            job.get("name", job.get("id", "?")), recovery_kind, recovered_next,
+            recovered_next, skipped_slot, anchor_desc)
+    else:
+        logger.info(
+            "Job '%s' had no next_run_at; recovering %s run at %s%s (picked %s)",
+            job.get("name", job.get("id", "?")), recovery_kind, recovered_next,
+            anchor_desc, recovered_next)
     fields: dict[str, Any] = {"next_run_at": recovered_next}
     if _is_recoverable_error_job(job):
         fields["state"] = "scheduled"
