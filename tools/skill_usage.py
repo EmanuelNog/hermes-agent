@@ -355,6 +355,9 @@ def _empty_record() -> dict[str, Any]:
     return {"created_by": None, "use_count": 0, "view_count": 0, "last_used_at": None, "last_viewed_at": None,
             "patch_count": 0, "patch_generation": 0, "last_reused_patch_generation": 0, "last_patched_at": None,
             "created_at": _now_iso(), "state": STATE_ACTIVE, "pinned": False, "archived_at": None,
+            # Provenance recorded at creation/seed time (`agent` | `bundled` | `hub` |
+            # `external` | `unknown`). Separate from `created_by`, the curator opt-in (#67140).
+            "origin": None,
             # When the curator first anchored this skill's inactivity clock (seed or re-anchor); None = never seen.
             "first_seen_at": None}
 
@@ -425,11 +428,23 @@ def _locked_update(skill_name: str, op: Callable[[dict[str, dict[str, Any]]], tu
 
 
 def seed_record_if_missing(skill_name: str) -> None:
-    """Baseline record for a curation-eligible skill so its inactivity clock starts at first sight, not epoch."""
+    """Baseline record for a curation-eligible skill so its inactivity clock starts at first sight, not epoch.
+
+    Also records the provenance derivable from the manifest/lock (``unknown`` for an
+    unrecorded local skill; never silently ``agent``) — issue #67140.
+    """
     if skill_name and is_curation_eligible(skill_name):
+        origin = derived_origin(skill_name)
         # The load already dropped non-dict values, so "missing" == key absent; dirty only when inserted.
         def _seed(data):
-            return None, skill_name not in data and data.setdefault(skill_name, {**_empty_record(), "first_seen_at": _now_iso()}) is not None
+            rec = data.get(skill_name)
+            dirty = rec is None
+            if rec is None:
+                rec = data[skill_name] = {**_empty_record(), "first_seen_at": _now_iso()}
+            if normalized_origin(rec.get("origin")) is None:
+                rec["origin"] = origin
+                dirty = True
+            return None, dirty
         _locked_update(skill_name, _seed, "skill_usage.seed_record_if_missing(%s) failed: %s")
 
 
@@ -544,7 +559,7 @@ def record_created(skill_name: str, *, agent_created: bool, task_id: Optional[st
     """
     def _apply(rec: dict[str, Any]) -> dict[str, Any]:
         rec.clear()
-        rec.update(_empty_record(), created_by="agent" if agent_created else "learn")
+        rec.update(_empty_record(), created_by="agent" if agent_created else "learn", origin="agent")
         return {"created_by": rec["created_by"]}
     _mutate_and_emit(skill_name, "created", _apply, task_id=task_id, session_id=session_id)
 
@@ -552,9 +567,153 @@ def record_created(skill_name: str, *, agent_created: bool, task_id: Optional[st
 def record_installed(skill_name: str) -> None:
     """Record a successful Skills Hub install without exporting its name."""
     def _apply(rec: dict[str, Any]) -> dict[str, Any]:
-        rec.update(created_by="installed", state=STATE_ACTIVE, archived_at=None)
+        rec.update(created_by="installed", origin="hub", state=STATE_ACTIVE, archived_at=None)
         return {"created_by": "installed"}
     _mutate_and_emit(skill_name, "installed", _apply)
+
+
+# --- Provenance: origin recorded at creation/seed time (#67140) ---
+#: Recorded origins; `provenance()` returns these labels. `unknown` is the honest answer for
+#: a local skill no creation path ever recorded — NEVER a silent fall-through to `agent`.
+_VALID_ORIGINS = {"agent", "bundled", "hub", "external", "unknown"}
+
+
+def normalized_origin(value: Any) -> Optional[str]:
+    """Map a recorded origin value to a provenance label; ``None`` when it is not one."""
+    text = str(value or "").strip().lower()
+    if text == "learn":
+        text = "agent"
+    return text if text in _VALID_ORIGINS else None
+
+
+def recorded_provenance(record: Any) -> Optional[str]:
+    """The provenance already recorded on a usage record, else None.
+
+    ``origin`` is provenance. ``created_by`` is the curator-management opt-in (#67140) and
+    is NOT consulted: an adopted skill carries ``created_by=agent`` without being authored by
+    an agent. ``learn`` (foreground create marker) is the one legacy source read here because
+    only ``record_created`` ever writes it.
+    """
+    if not isinstance(record, dict):
+        return None
+    origin = normalized_origin(record.get("origin"))
+    if origin:
+        return origin
+    if record.get("created_by") == "learn":
+        return "agent"
+    return None
+
+
+def derived_origin(skill_name: str) -> str:
+    """The origin derivable from built-in records (hub lock / bundled manifest / externals)."""
+    if is_hub_installed(skill_name):
+        return "hub"
+    if is_bundled(skill_name):
+        return "bundled"
+    if is_external_only(skill_name):
+        return "external"
+    return "unknown"
+
+
+def record_origins(origins: dict[str, str]) -> int:
+    """Persist several origins in ONE locked read/write; returns how many records changed."""
+    wanted = {str(name): normalized_origin(origin) for name, origin in (origins or {}).items()
+              if str(name) and normalized_origin(origin)}
+    if not wanted:
+        return 0
+    try:
+        with _usage_file_lock():
+            data = _load_usage_strict()
+            changed = 0
+            for name, origin in wanted.items():
+                rec = data.get(name)
+                if not isinstance(rec, dict):
+                    rec = data[name] = _empty_record()
+                if rec.get("origin") != origin:
+                    rec["origin"] = origin
+                    changed += 1
+            if changed and not save_usage(data):
+                return 0
+            return changed
+    except Exception as e:
+        logger.debug("skill_usage.record_origins failed: %s", e, exc_info=True)
+        return 0
+
+
+def record_origin(skill_name: str, origin: str) -> bool:
+    """Persist one skill's origin without touching the curator-management marker."""
+    return bool(record_origins({skill_name: origin}))
+
+
+def seed_origin_if_missing(skill_name: str) -> Optional[str]:
+    """Record the derivable origin when the record carries none; returns the resolved label."""
+    if not skill_name:
+        return None
+    existing = recorded_provenance(load_usage().get(skill_name))
+    if existing and existing != "unknown":
+        return existing
+    origin = derived_origin(skill_name)
+    if origin == "unknown" and existing == "unknown":
+        return "unknown"
+    record_origin(skill_name, origin)
+    return origin
+
+
+def note_skill_write(path: Any) -> bool:
+    """Record ``origin='agent'`` when a file tool / terminal write creates a local skill.
+
+    Only a ``SKILL.md`` in the active skills tree counts. Bundled, hub and external skills
+    keep their owner's provenance; hidden state dirs (``.archive``, ``.locks``) are ignored.
+    Returns True when an origin was recorded.
+    """
+    path_obj = Path(str(path))
+    if path_obj.name != "SKILL.md":
+        return False
+    try:
+        resolved = path_obj.resolve(strict=True)
+        root = _skills_dir().resolve()
+    except OSError:
+        return False
+    if root not in resolved.parents:
+        return False
+    rel = resolved.relative_to(root)
+    if any(part.startswith(".") for part in rel.parts):
+        return False
+    name = read_skill_name(resolved, fallback=resolved.parent.name)
+    if not name:
+        return False
+    owner = derived_origin(name)
+    if owner != "unknown":
+        seed_origin_if_missing(name)
+        return False
+    if recorded_provenance(load_usage().get(name)) == "agent":
+        return False
+    return record_origin(name, "agent")
+
+
+def note_skill_tree_writes(since: float) -> list[str]:
+    """Record ``origin='agent'`` for SKILL.md files modified at/after *since* (terminal path).
+
+    A terminal command writes outside skill_manage, so no record_created call exists; a
+    timestamp sweep limited to a command that named skills is the cheap way to catch it.
+    """
+    recorded: list[str] = []
+    root = _skills_dir()
+    if not root.exists():
+        return recorded
+    cutoff = float(since) - 1.0
+    for skill_md in root.rglob("SKILL.md"):
+        try:
+            rel = skill_md.relative_to(root)
+            if any(part.startswith(".") for part in rel.parts) or skill_md.stat().st_mtime < cutoff:
+                continue
+        except OSError:
+            continue
+        if is_excluded_skill_path(skill_md):
+            continue
+        if note_skill_write(skill_md):
+            recorded.append(read_skill_name(skill_md, skill_md.parent.name))
+    return recorded
 
 
 def mark_agent_created(skill_name: str) -> None:
@@ -746,7 +905,7 @@ def curated_report() -> list[dict[str, Any]]:
     # guard keeps stale records for deleted dirs from rendering as ghost rows.
     names.update(name for name, rec in data.items()
                  if rec.get("pinned") and is_curation_eligible(name) and _find_skill_dir(name) is not None)
-    return [_report_row(n, data.get(n), _persisted=n in data, provenance=provenance(n)) for n in sorted(names)]
+    return [_report_row(n, data.get(n), _persisted=n in data, provenance=provenance(n, data.get(n))) for n in sorted(names)]
 
 
 def is_external_only(skill_name: str) -> bool:
@@ -770,18 +929,23 @@ def _external_skill_names() -> set:
     return names
 
 
-def provenance(skill_name: str) -> str:
-    """'hub' | 'bundled' | 'external' | 'agent'.
+def provenance(skill_name: str, record: Optional[dict[str, Any]] = None) -> str:
+    """'hub' | 'bundled' | 'external' | 'agent' | 'unknown'.
 
-    'external' covers skills mounted from ``skills.external_dirs`` and absent from the local
-    store — externally authored, not learned from the user (#108032). 'agent' keeps covering
-    agent-authored AND local hand-made skills — the ones the user may edit/delete from the UI
-    (external skills stay foreground-editable in place by design, commit 8c8fc6c1ec; the label
-    split is about origin, not mutability)."""
-    return ("hub" if is_hub_installed(skill_name)
-            else "bundled" if is_bundled(skill_name)
-            else "external" if is_external_only(skill_name)
-            else "agent")
+    Bundled and hub installs derive from their own records (manifest / hub lock); a skill
+    mounted only from ``skills.external_dirs`` is 'external'. A local skill is 'agent' only
+    when a creation path recorded its origin (``origin=agent`` or a legacy create marker);
+    an unrecorded local skill is 'unknown' — ``created_by: null`` is the empty default of a
+    telemetry record, not a classification (issue #67140). 'agent' covers both background
+    and foreground (/learn) local creations, which remain editable by design."""
+    if is_hub_installed(skill_name):
+        return "hub"
+    if is_bundled(skill_name):
+        return "bundled"
+    if is_external_only(skill_name):
+        return "external"
+    rec = record if record is not None else load_usage().get(skill_name)
+    return recorded_provenance(rec) or "unknown"
 
 
 def usage_report() -> list[dict[str, Any]]:
@@ -790,7 +954,7 @@ def usage_report() -> list[dict[str, Any]]:
     data = load_usage()
     names = ({name for name, _md in _iter_skill_mds(base, local_only=False)}
              if (base := _skills_dir()).exists() else set())
-    rows = [_report_row(n, data.get(n), provenance=provenance(n), _persisted=n in data) for n in names]
+    rows = [_report_row(n, data.get(n), provenance=provenance(n, data.get(n)), _persisted=n in data) for n in names]
     # Plugin skills live in the plugin's own directory and are counted under their qualified name
     # ("meshy:meshy-3d"), so a walk of the skills directory never sees them.
     from hermes_cli.plugins import discover_plugins, get_plugin_manager

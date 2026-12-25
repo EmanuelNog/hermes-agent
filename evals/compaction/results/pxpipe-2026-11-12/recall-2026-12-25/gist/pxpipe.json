@@ -1,0 +1,192 @@
+{
+ "summary": {
+  "policy": "pxpipe",
+  "before_tokens": 199990,
+  "after_tokens": 78826,
+  "after_text_tokens": 47690,
+  "after_image_tokens": 31136,
+  "answer_route": "opencode-go/gemini-4-argon",
+  "answer_mode": "batched_15_questions_one_call",
+  "reader_provider": "opencode-go",
+  "reader_model": "gemini-4-argon",
+  "judge_provider": "opencode-go",
+  "judge_model": "deepseek-v4.1-flash",
+  "recall_pct": 100.0,
+  "scores": [
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2
+  ],
+  "compress_seconds": 4.8,
+  "summary_error": null,
+  "compaction_calls": 0,
+  "compaction_cost_usd": 0.0,
+  "compaction_model": "pxpipe render (dense)",
+  "image_tokens": 31136,
+  "pages_rendered": 22,
+  "pages_sent": 22,
+  "rendered_chars": 594513,
+  "region_chars": 590167,
+  "region_rows": 207,
+  "coverage_pct": 100.0,
+  "dropped_glyphs": 2,
+  "arm_reader": "nous/google/gemini-4-argon",
+  "batch_answer_seconds": 13.7,
+  "batch_answer_finish_reason": "STOP",
+  "batch_answer_usage": {
+   "candidatesTokensDetails": [
+    {
+     "modality": "TEXT",
+     "tokenCount": 573
+    }
+   ],
+   "promptTokensDetails": [
+    {
+     "modality": "TEXT",
+     "tokenCount": 68941
+    },
+    {
+     "modality": "IMAGE",
+     "tokenCount": 23704
+    }
+   ],
+   "candidatesTokenCount": 573,
+   "promptTokenCount": 92645,
+   "totalTokenCount": 93218,
+   "cost": 0,
+   "opencode": {
+    "billing_source": "go",
+    "list_cost": 0.38204,
+    "allowance": 1.52816,
+    "tokens": {
+     "input": 92645,
+     "output": 573,
+     "reasoning": 0,
+     "cache_read": 0,
+     "cache_write_5m": 0,
+     "cache_write_1h": 0
+    }
+   }
+  },
+  "batch_parse_error": null
+ },
+ "results": [
+  {
+   "q": "In Victor Taelin's OptChat reference implementation, what are the byte sizes for the `NODE` and `VIEW` constants?",
+   "gold": "512 bytes and 128,000 bytes",
+   "answer": "`NODE` is 512 bytes and `VIEW` is 128,000 bytes.",
+   "score": 2,
+   "why": "Answer exactly matches the gold values: NODE = 512 bytes and VIEW = 128,000 bytes."
+  },
+  {
+   "q": "Why does the OptChat specification forbid logging model thoughts (reasoning)?",
+   "gold": "Claude Sonnet's reasoning-extraction safeguard refused the compactor on thoughts in 112 of 630 first tries; without thoughts, 0 of 523.",
+   "answer": "The compactor would have to summarize them, triggering Claude Sonnet's reasoning-extraction safeguard refusals while adding little beyond existing replies and tool calls.",
+   "score": 2,
+   "why": "Matches gold: logging thoughts would require the compactor to summarize them, triggering Claude Sonnet's reasoning-extraction safeguard refusals; exact refusal statistics are omitted but the core fact is correct."
+  },
+  {
+   "q": "Which npm package name is used to install Pi directly from npm?",
+   "gold": "@earendil-works/pi-coding-agent",
+   "answer": "It is installed via the `@earendil-works/pi-coding-agent` npm package.",
+   "score": 2,
+   "why": "The answer states the exact npm package name @earendil-works/pi-coding-agent, matching the gold answer."
+  },
+  {
+   "q": "Which git source did the assistant keep installed in Pi for `pi-optchat` after removing the duplicate `npm:pi-optchat` package, and what was its commit hash and version?",
+   "gold": "git:github.com/jonaslsaa/pi-optchat at commit aa89a28, version 0.5.1",
+   "answer": "It kept `git:github.com/jonaslsaa/pi-optchat` at commit `aa89a282669910d35523a00a254fe74a84c11d2` (short `aa89a28`) and version `0.5.1`.",
+   "score": 2,
+   "why": "The answer exactly matches the gold information: git source github.com/jonaslsaa/pi-optchat, commit aa89a28 (full hash given), and version 0.5.1."
+  },
+  {
+   "q": "How many offline tests passed when the assistant ran the test suite for `pi-optchat`?",
+   "gold": "56",
+   "answer": "56 out of 56 offline tests passed.",
+   "score": 2,
+   "why": "The answer states 56 out of 56 offline tests passed, matching the gold count of 56."
+  },
+  {
+   "q": "What is the primary semantic deviation in `pi-optchat` regarding turn context compared to Victor Taelin's summary-only OptChat recipe?",
+   "gold": "Previous exchange kept verbatim.",
+   "answer": "`pi-optchat` prepends the immediately previous completed exchange verbatim in full text alongside the summary view, rather than providing only the summary view.",
+   "score": 2,
+   "why": "The answer correctly identifies the deviation: the previous completed exchange is kept verbatim in addition to the summary view."
+  },
+  {
+   "q": "Where does `pi-optchat` store profile data by default on disk?",
+   "gold": "~/.optchat/profiles/<name>/",
+   "answer": "Profile data is stored in `~/.optchat/profiles/<name>/` by default (overridable via `OPTCHAT_HOME`).",
+   "score": 2,
+   "why": "Answer states the same default path ~/.optchat/profiles/<name>/ as the gold; the added OPTCHAT_HOME override detail doesn't contradict it."
+  },
+  {
+   "q": "How does `pi-optchat` handle subagent report delivery differently from the original OptChat recipe?",
+   "gold": "Children report individually instead of per batch",
+   "answer": "`pi-optchat` delivers each child subagent's report individually as its own steer message rather than batching all finished reports per `spawn` call into one message.",
+   "score": 2,
+   "why": "Answer matches gold: it states each child subagent reports individually instead of batching reports per spawn call."
+  },
+  {
+   "q": "Which Pi slash command selects a profile's compactor model and thinking/effort level?",
+   "gold": "/optchat model",
+   "answer": "The `/optchat model` slash command selects the profile's compactor model and thinking/effort level.",
+   "score": 2,
+   "why": "The answer directly identifies `/optchat model` as the slash command, matching the gold answer exactly in substance."
+  },
+  {
+   "q": "Which provider, model, and reasoning level did the user ask the assistant to connect the Pi agent to?",
+   "gold": "opencode-go, deepseek-v4-flash, at max reasoning",
+   "answer": "The user asked to connect Pi to the `opencode-go` provider using `deepseek-v4-flash` at `max` reasoning.",
+   "score": 2,
+   "why": "The answer matches the gold: opencode-go provider, deepseek-v4-flash model, and max reasoning level."
+  },
+  {
+   "q": "Which two compactor reasoning levels did the user instruct the assistant to compare before importing the full Hermes database?",
+   "gold": "low reasoning and reasoning off",
+   "answer": "The user instructed comparing `low` reasoning against `off` reasoning.",
+   "score": 2,
+   "why": "The answer correctly states that the user asked to compare low reasoning with off reasoning, matching the gold answer."
+  },
+  {
+   "q": "Where is the Hermes SQLite conversation database located, and how many sessions and messages did the initial query find in it?",
+   "gold": "/home/agentuser/.hermes/state.db with 378 sessions and 83,555 messages",
+   "answer": "It is at `~/.hermes/state.db`, and the initial query found 378 sessions and 83,555 messages.",
+   "score": 2,
+   "why": "Matches the gold: ~/.hermes/state.db expands to /home/agentuser/.hermes/state.db, and the session/message counts (378 and 83,555) are correct."
+  },
+  {
+   "q": "What API endpoint `baseUrl` and environment variable name does Pi's built-in `opencode-go` provider use for authentication?",
+   "gold": "https://opencode.ai/zen/go/v1 and OPENCODE_API_KEY",
+   "answer": "It uses the `https://opencode.ai/zen/go/v1` endpoint and the `OPENCODE_API_KEY` environment variable.",
+   "score": 2,
+   "why": "Answer exactly matches the gold: endpoint https://opencode.ai/zen/go/v1 and env var OPENCODE_API_KEY."
+  },
+  {
+   "q": "What is the session ID of the active Hermes CLI session ('Review gist file') identified for the single-session import test, and what directory was created for the exporter project?",
+   "gold": "20261004_234220_423e04 and /home/agentuser/Projects/hermes-optchat-export",
+   "answer": "The session ID is `20261004_234220_423e04`, and the exporter project directory is `/home/agentuser/Projects/hermes-optchat-export`.",
+   "score": 2,
+   "why": "The answer exactly matches the gold session ID and exporter project directory."
+  },
+  {
+   "q": "What version was Pi updated to at the very end of the transcript when `pi update` was executed?",
+   "gold": "1.0.4",
+   "answer": "Pi was updated from 1.0.3 to version `1.0.4`.",
+   "score": 2,
+   "why": "The answer states Pi was updated to version 1.0.4, which matches the gold answer."
+  }
+ ]
+}

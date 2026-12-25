@@ -6,6 +6,8 @@ standing design, commit 8c8fc6c1ec / PR #17512) and without counting as learning
 in the journey graph.
 """
 
+import json
+
 import pytest
 
 
@@ -50,13 +52,18 @@ class TestProvenanceTier:
 
     def test_local_skill_stays_agent(self, external_home):
         _write_local_skill(external_home, "my-local")
-        from tools.skill_usage import provenance
+        from tools.skill_usage import provenance, record_created
+        # Unrecorded local skill: `unknown`, not a silent `agent` (issue #67140).
+        assert provenance("my-local") == "unknown"
+        record_created("my-local", agent_created=True)
         assert provenance("my-local") == "agent"
 
     def test_local_copy_wins_over_external_mount(self, external_home):
         """A name present both locally and externally is NOT external (local store wins)."""
         _write_local_skill(external_home, "ext-skill")
-        from tools.skill_usage import provenance
+        from tools.skill_usage import provenance, record_created
+        assert provenance("ext-skill") == "unknown"
+        record_created("ext-skill", agent_created=True)
         assert provenance("ext-skill") == "agent"
 
     def test_agent_created_still_excludes_external_only(self, external_home):
@@ -143,4 +150,13 @@ class TestWebRouterProvenanceTwin:
         assert resp.status_code == 200, resp.text
         by_name = {s["name"]: s["provenance"] for s in resp.json()}
         assert by_name.get("ext-skill") == "external"
-        assert by_name.get("my-local") == "agent"
+        # Hand-made local skill with no recorded origin is unknown, not a silent agent.
+        assert by_name.get("my-local") == "unknown"
+
+        # A creation path's recorded origin is what makes it 'agent'.
+        usage = external_home / "skills" / ".usage.json"
+        usage.write_text(json.dumps({"my-local": {"origin": "agent"}}), encoding="utf-8")
+        resp2 = client.get("/api/skills")
+        assert resp2.status_code == 200, resp2.text
+        by_name2 = {s["name"]: s["provenance"] for s in resp2.json()}
+        assert by_name2.get("my-local") == "agent"

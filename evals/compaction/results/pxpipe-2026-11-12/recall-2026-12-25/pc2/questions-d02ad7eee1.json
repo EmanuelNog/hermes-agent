@@ -1,0 +1,77 @@
+[
+ {
+  "q": "Which GitHub issue did the assistant cite for the regression where a WSL2 distro shuts down ~15-20 seconds after the last terminal closes even with systemd services running?",
+  "gold": "microsoft/WSL #13416",
+  "where": "even with services running (microsoft/WSL #13416)"
+ },
+ {
+  "q": "What exact PowerShell command did the assistant give as an example to raw-attach physical drive 2 at the whole-disk level to the WSL2 VM without auto-mounting partitions?",
+  "gold": "wsl --mount \\\\.\\PHYSICALDRIVE2 --bare",
+  "where": "from an elevated PowerShell: wsl --mount \\\\.\\PHYSICALDRIVE2 --bare hands the entire disk"
+ },
+ {
+  "q": "According to the `franken-ocr` skill inspected during architecture evaluation, at what path does the `franken-ocr` Hermes plugin repository live?",
+  "gold": "~/Projects/franken-ocr-plugin",
+  "where": "plugin at `~/Projects/franken-ocr-plugin` (symlinked into"
+ },
+ {
+  "q": "What operating system runs on the user's router, allowing the wake architecture to install Tailscale on it and run `etherwake` over SSH?",
+  "gold": "OpenWrt",
+  "where": "Tailscale on the OpenWrt router (`opkg install tailscale`)"
+ },
+ {
+  "q": "Which `microsoft/WSL` GitHub issue number did the assistant cite to explain why the `wslc` container preview breaks AMD ROCm GPU passthrough?",
+  "gold": "#40988",
+  "where": "AMD device passthrough broken in it (#40988), so podman stays the path."
+ },
+ {
+  "q": "To what exact absolute file path was the dual-boot second-PC architecture plan written?",
+  "gold": "/home/agentuser/.hermes/plans/2026-09-15_203411-second-pc-dualboot-agent-node.md",
+  "where": "Plan written and saved: `/home/agentuser/.hermes/plans/2026-09-15_203411-second-pc-dualboot-agent-node.md`"
+ },
+ {
+  "q": "In the plan's hibernation guard rules, what exact options string must be passed to `mount -o` when mounting a filesystem read-only while a hibernation image exists to prevent journal-replay writes?",
+  "gold": "ro,noload",
+  "where": "ro-only mounts with `-o ro,noload` (plain `ro` can still write via journal replay)"
+ },
+ {
+  "q": "Which sibling btrfs subvolume was added to the plan to store pre-session read-only snapshots taken from WSL so they do not conflict with native Snapper?",
+  "gold": "@snapshots-wsl",
+  "where": "WSL snapshots live in `@snapshots-wsl` (sibling subvolume)"
+ },
+ {
+  "q": "Because Windows OpenSSH ignores `~/.ssh/authorized_keys` for accounts in the Administrators group, in what exact file path on Windows was the agent's SSH public key placed?",
+  "gold": "C:\\ProgramData\\ssh\\administrators_authorized_keys",
+  "where": "the key goes into `C:\\ProgramData\\ssh\\administrators_authorized_keys`"
+ },
+ {
+  "q": "When SSH login to `win-desktop` (`100.103.247.116`) initially failed with `Invalid user EmanuelNog`, what was the actual local Windows administrator username configured in `/home/agentuser/.ssh/config` that resolved the failure?",
+  "gold": "nogg",
+  "where": "The Windows account on that box is actually **`nogg`** (per `net localgroup Administrators`), not `EmanuelNog`."
+ },
+ {
+  "q": "Which full Docker Hub image reference (`<namespace>/<repo>:<tag>`) did the assistant confirm was published online before unregistering the 14.2 GB `Arch` WSL2 distro?",
+  "gold": "emanuelnog/comfyui-rocm-arch-base:latest",
+  "where": "selector: `emanuelnog/comfyui-rocm-arch-base:latest`, pushed 2026-07-13"
+ },
+ {
+  "q": "To what absolute directory path on `agentpod` did the assistant extract and sha256-verify the ROCm DXG bridge libraries (`libdxcore.so` and `librocdxg.so*`) before deleting the `Arch` WSL2 distro?",
+  "gold": "/home/agentuser/Projects/node2-preserved/rocm-libs",
+  "where": "/home/agentuser/Projects/node2-preserved/rocm-libs/libdxcore.so"
+ },
+ {
+  "q": "According to the prior Docker setup found in `C:\\Users\\nogg\\Documents\\code\\docker`, what device path does WSL2 expose for AMD GPU DirectX paravirtualization instead of `/dev/kfd` and `/dev/dri`?",
+  "gold": "/dev/dxg",
+  "where": "WSL2 exposes no `/dev/kfd` or `/dev/dri`. The AMD GPU is accessed via DirectX paravirtualization at `/dev/dxg`."
+ },
+ {
+  "q": "Which specific Ubuntu release did the user ask to switch the plan to after the prior-art integration, verified against AMD's `ubuntu/resolute` ROCm repository?",
+  "gold": "Ubuntu 26.04.1 LTS",
+  "where": "Ubuntu 26.04.1 LTS is available let's change to it"
+ },
+ {
+  "q": "At the end of the session, which Windows process was still holding `2,411,732 K` (~2.3 GB) of RAM while `Ubuntu-24.04` showed `Stopped`, prior to running `wsl --shutdown`?",
+  "gold": "vmmemWSL",
+  "where": "vmmemWSL                      8884 Services                   0  2,411,732 K"
+ }
+]

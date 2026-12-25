@@ -9,11 +9,13 @@ anchored on concrete command identifiers — so they cannot fire on prose. Defen
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 import os
 import re
 import shlex
 import signal
+import socket
 import stat
 import sys
 from itertools import pairwise
@@ -417,6 +419,9 @@ def contains_gateway_lifecycle_command(text: str) -> bool:
     from approval.detection.shell_heredoc import strip_inert_heredoc_bodies
 
     text = strip_inert_heredoc_bodies(text, mask_code_consumers=False)
+    # A lifecycle action inside an ssh/remote command operates on the peer host, not this
+    # gateway: remove only the remote command tail from the text every pass below scans.
+    text = _mask_remote_ssh_commands(text)
     normalized = _SHELL_LINE_CONTINUATION.sub(" ", text)
     if _GATEWAY_LIFECYCLE_PATTERN.search(normalized):
         return True
@@ -461,7 +466,8 @@ def first_gateway_lifecycle_match(text: str) -> Optional[str]:
     """
     from approval.detection.shell_heredoc import strip_inert_heredoc_bodies
 
-    normalized = _SHELL_LINE_CONTINUATION.sub(" ", strip_inert_heredoc_bodies(text or ""))
+    normalized = _SHELL_LINE_CONTINUATION.sub(
+        " ", _mask_remote_ssh_commands(strip_inert_heredoc_bodies(text or "")))
     match = _GATEWAY_LIFECYCLE_PATTERN.search(normalized)
     if match:
         return match.group(0)
@@ -730,6 +736,363 @@ def _executed_command_index(segment: list[str]) -> Optional[int]:
     return index if index < len(segment) else None
 
 
+def _shell_segments_with_words(text: str) -> list[list[tuple[str, int, int]]]:
+    """Quote-aware shell words grouped by top-level command segment.
+
+    Each word is ``(unquoted_text, start, end)`` with offsets into *text*. Control operators
+    (``; & | ( ) newline``) end a segment; quotes, escapes and comments are respected. This is a
+    deliberately small parser for the ssh exemption: a segment it cannot make sense of simply stays
+    unmasked (fail closed), which is always safe for a guard.
+    """
+    segments: list[list[tuple[str, int, int]]] = []
+    words: list[tuple[str, int, int]] = []
+    word_start: Optional[int] = None
+    chars: list[str] = []
+    quote: Optional[str] = None
+    i, n = 0, len(text)
+
+    def flush(end: int) -> None:
+        nonlocal word_start, chars
+        if word_start is not None:
+            words.append(("".join(chars), word_start, end))
+            word_start = None
+            chars = []
+
+    while i < n:
+        ch = text[i]
+        if quote == "'":
+            if ch == "'":
+                quote = None
+            else:
+                chars.append(ch)
+            i += 1
+            continue
+        if quote == '"':
+            if ch == "\\" and i + 1 < n and text[i + 1] in '"\\$`\n':
+                chars.append(text[i + 1])
+                i += 2
+                continue
+            if ch == '"':
+                quote = None
+            else:
+                chars.append(ch)
+            i += 1
+            continue
+        if ch == "#" and word_start is None:
+            while i < n and text[i] != "\n":
+                i += 1
+            continue
+        if ch == "\\":
+            if i + 1 < n and text[i + 1] == "\n":
+                i += 2
+                continue
+            if word_start is None:
+                word_start = i
+            if i + 1 < n:
+                chars.append(text[i + 1])
+                i += 2
+                continue
+            chars.append(ch)
+            i += 1
+            continue
+        if ch in "'\"":
+            if word_start is None:
+                word_start = i
+            quote = ch
+            i += 1
+            continue
+        if ch.isspace() or ch in ";&|()":
+            flush(i)
+            if ch in ";&|()\n" and words:
+                segments.append(words)
+                words = []
+            i += 1
+            continue
+        if word_start is None:
+            word_start = i
+        chars.append(ch)
+        i += 1
+    flush(n)
+    if words:
+        segments.append(words)
+    return segments
+
+
+# OpenSSH option letters that take a value (ssh(1) SYNOPSIS), the no-command modes, and every
+# plain flag. An unknown option letter leaves the command unmasked (fail closed).
+_SSH_VALUE_OPTIONS = frozenset("BbcDEeFIiJLlmOoPpQRSWw")
+_SSH_NO_COMMAND_OPTIONS = frozenset("GVNO")
+_SSH_FLAG_OPTIONS = frozenset("46AaCfGgKkMNnqsTtVvXxYy")
+
+
+def _ssh_option_hostname(value: str) -> Optional[str]:
+    """Host value from an ssh ``-o HostName=...`` option, else None."""
+    match = re.match(r"(?i)^\s*hostname\s*(?:=\s*|\s+)(\S+)", value or "")
+    return match.group(1).strip("\"'") if match else None
+
+
+def _parse_ssh_remote(
+    tokens: list[str], ssh_index: int,
+) -> Optional[tuple[int, str]]:
+    """``(remote_token_index, target_host)`` for an executed ssh invocation, else None.
+
+    Mirrors OpenSSH's option grammar: value options consume a following token (or attached text),
+    ``--`` ends options, and options are still parsed after the destination until the first
+    non-option word, which starts the remote command.
+    """
+    position = ssh_index + 1
+    host: Optional[str] = None
+    override_host: Optional[str] = None
+    host_seen = False
+    options = True
+    value_next = False
+    pending_option: Optional[str] = None
+    while position < len(tokens):
+        token = tokens[position]
+        if value_next:
+            if pending_option == "o":
+                override_host = _ssh_option_hostname(token) or override_host
+            value_next = False
+            pending_option = None
+            position += 1
+            continue
+        if options and token == "--":
+            options = False
+            position += 1
+            continue
+        if options and token.startswith("-") and len(token) > 1:
+            if token.startswith("--"):
+                return None
+            letters = token[1:]
+            for index, letter in enumerate(letters):
+                if letter in _SSH_NO_COMMAND_OPTIONS:
+                    return None
+                if letter in _SSH_VALUE_OPTIONS:
+                    attached = letters[index + 1:]
+                    if letter == "o" and attached:
+                        override_host = _ssh_option_hostname(attached) or override_host
+                    if not attached:
+                        value_next = True
+                        pending_option = letter
+                    break
+                if letter not in _SSH_FLAG_OPTIONS:
+                    return None
+            position += 1
+            continue
+        if not host_seen:
+            host = token
+            host_seen = True
+            position += 1
+            continue
+        return position, override_host or host or ""
+    return None
+
+
+def _normalize_ssh_host(token: str) -> Optional[str]:
+    """Canonical hostname/address from ssh's destination operand, or None when dynamic/invalid."""
+    host = (token or "").strip()
+    if not host or host.startswith("-"):
+        return None
+    if any(ch in host for ch in "$`*?()<>|\\\"';&\n\r\t"):
+        return None
+    lowered = host.lower()
+    if lowered.startswith("ssh://"):
+        host = host[6:]
+    if "/" in host:
+        host = host.split("/", 1)[0]
+    if "@" in host:
+        host = host.rsplit("@", 1)[1]
+    if host.startswith("["):
+        end = host.find("]")
+        if end <= 1:
+            return None
+        host = host[1:end]
+    elif host.count(":") == 1:
+        name, port = host.split(":", 1)
+        if port.isdigit():
+            host = name
+    host = host.rstrip(".").strip().casefold()
+    return host or None
+
+
+def _ssh_target_is_remote(host_token: str) -> bool:
+    """True only when the ssh destination is a literal host that is not this machine."""
+    host = _normalize_ssh_host(host_token)
+    if host is None:
+        return False
+    local_names = {
+        "localhost", "localhost.localdomain", "ip6-localhost", "ip6-loopback",
+        "0.0.0.0", "::", "::0", "::1",
+    }
+    try:
+        kernel_host = socket.gethostname()
+        normalized = (kernel_host or "").strip().rstrip(".").casefold()
+        if normalized:
+            local_names.add(normalized)
+            local_names.add(normalized.split(".", 1)[0])
+    except OSError:
+        pass
+    if host in local_names or host.split(".", 1)[0] in local_names:
+        return False
+    if host.endswith(".localhost"):
+        return False
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return True
+    return not (address.is_loopback or address.is_unspecified)
+
+
+def _shell_payload_word_index(name: str, tokens: list[str], index: int) -> Optional[int]:
+    """Index of the command-string word a shell / su / env invocation executes, if any."""
+    position = index + 1
+    if name in _SHELL_EXECUTABLES:
+        while position < len(tokens):
+            token = tokens[position]
+            if token == "--":
+                return None
+            if token in _SHELL_COMMAND_FLAGS:
+                return position + 1 if position + 1 < len(tokens) else None
+            if token in _SHELL_OPTIONS_WITH_VALUES:
+                position += 2
+                continue
+            if token.startswith(("-", "+")):
+                if token.startswith("-") and not token.startswith("--") and "c" in token[1:]:
+                    return position + 1 if position + 1 < len(tokens) else None
+                position += 1
+                continue
+            return None
+        return None
+    if name in ("su", "runuser"):
+        while position < len(tokens):
+            token = tokens[position]
+            if token == "--":
+                return None
+            if token in ("-c", "--command"):
+                return position + 1 if position + 1 < len(tokens) else None
+            if token in _TRANSPARENT_PREFIX_VALUE_OPTIONS.get(name, frozenset()):
+                position += 2
+                continue
+            if token.startswith("-"):
+                position += 1
+                continue
+            return None
+        return None
+    if name == "env":
+        while position < len(tokens):
+            token = tokens[position]
+            if token in ("-S", "--split-string"):
+                return position + 1 if position + 1 < len(tokens) else None
+            if token in _TRANSPARENT_PREFIX_VALUE_OPTIONS.get("env", frozenset()):
+                position += 2
+                continue
+            if token.startswith("-") or _ENV_ASSIGNMENT.match(token):
+                position += 1
+                continue
+            return None
+        return None
+    return None
+
+
+def _raw_expands_command_substitution(raw: str) -> bool:
+    """True when the local shell would expand ``$(...)``/backtick inside *raw* before ssh runs.
+
+    Inside single quotes the text is literal (expanded remotely, if at all); inside double quotes
+    and unquoted text it executes locally first, so such an ssh segment must stay unmasked.
+    """
+    quote: Optional[str] = None
+    i = 0
+    while i < len(raw):
+        ch = raw[i]
+        if quote == "'":
+            if ch == "'":
+                quote = None
+            i += 1
+            continue
+        if ch == "\\":
+            i += 2
+            continue
+        if quote == '"':
+            if ch == '"':
+                quote = None
+                i += 1
+                continue
+            if ch == "`" or (ch == "$" and raw.startswith("$(", i)):
+                return True
+            i += 1
+            continue
+        if ch == "'":
+            quote = "'"
+            i += 1
+            continue
+        if ch == '"':
+            quote = '"'
+            i += 1
+            continue
+        if ch == "`" or (ch == "$" and raw.startswith("$(", i)):
+            return True
+        i += 1
+    return False
+
+
+def _executable_basename(token: str) -> str:
+    return _executable_name(token).lower().removesuffix(".exe")
+
+
+def _mask_remote_ssh_commands(text: str, *, _depth: int = 0) -> str:
+    """Replace ssh remote command tails targeting another host with ``true``.
+
+    Only the executed ``ssh`` segment's remote tail is removed from the scanned text; the ssh
+    options/prefix and every local segment stay visible to the lifecycle, launchctl and gateway-PID
+    passes. A local destination (localhost, loopback, this hostname) or unparseable invocation is
+    left intact, so local lifecycle commands keep being refused. Shell command-string payloads
+    (``bash -c 'ssh host ...'``) are masked recursively.
+    """
+    if not text or "ssh" not in text.lower() or _depth > 8:
+        return text
+    edits: list[tuple[int, int, str]] = []
+    for words in _shell_segments_with_words(text):
+        if not words:
+            continue
+        tokens = [word[0] for word in words]
+        raw_index = _command_token_index(tokens)
+        executed_index = _executed_command_index(tokens)
+        if executed_index is not None and _executable_basename(tokens[executed_index]) == "ssh":
+            parsed = _parse_ssh_remote(tokens, executed_index)
+            if parsed is not None:
+                remote_index, target = parsed
+                if _ssh_target_is_remote(target):
+                    start, end = words[remote_index][1], words[-1][2]
+                    if not _raw_expands_command_substitution(text[start:end]):
+                        edits.append((start, end, "true"))
+            continue
+        candidates = [
+            index for index in (raw_index, executed_index) if index is not None and index < len(tokens)
+        ]
+        for candidate in dict.fromkeys(candidates):
+            payload_index = _shell_payload_word_index(
+                _executable_basename(tokens[candidate]), tokens, candidate)
+            if payload_index is None or payload_index >= len(words):
+                continue
+            payload = words[payload_index][0]
+            masked = _mask_remote_ssh_commands(payload, _depth=_depth + 1)
+            if masked != payload:
+                edits.append((
+                    words[payload_index][1], words[payload_index][2], shlex.quote(masked)))
+            break
+    if not edits:
+        return text
+    result = text
+    edits.sort(key=lambda edit: edit[0], reverse=True)
+    next_start = len(text) + 1
+    for start, end, replacement in edits:
+        if end > next_start:  # overlapping edit: leave the original text in place (fail closed)
+            continue
+        result = result[:start] + replacement + result[end:]
+        next_start = start
+    return result
+
+
 def contains_launchctl_submit_command(command: str) -> bool:
     """Detect an executed ``launchctl submit``/``bootstrap``, not quoted text.
 
@@ -738,6 +1101,7 @@ def contains_launchctl_submit_command(command: str) -> bool:
 
     See #62891.
     """
+    command = _mask_remote_ssh_commands(command)
     for segment in _iter_command_segments(command):
         index = _executed_command_index(segment)
         if index is not None and _executable_name(segment[index]) == "launchctl":
@@ -994,7 +1358,7 @@ def _targets_gateway_pid(
     rescan = rescan or (lambda text: _targets_gateway_pid(text, gateway_pid, depth=depth + 1))
     # Only the top-level command can be a preview: a nested payload / script / substitution never is.
     whatif_preview = depth == 0 and _is_stop_process_whatif_preview(command)
-    command = strip_inert_heredoc_bodies(command)
+    command = _mask_remote_ssh_commands(strip_inert_heredoc_bodies(command))
     if depth < _MAX_REFERENCED_SCRIPT_DEPTH:
         for match in _PID_SCAN_SUBSTITUTION_RE.finditer(command):
             body = match.group(1) if match.group(1) is not None else match.group(2)
@@ -1032,6 +1396,7 @@ def _targets_gateway_pid(
 
 def _direct_lifecycle_scan(command: str) -> bool:
     """Pure-string direct scans: lifecycle regex (data-exempted) + submit."""
+    command = _mask_remote_ssh_commands(command)
     return (
         _lifecycle_command_scan_with_data_exemption(command)
         or contains_launchctl_submit_command(command)

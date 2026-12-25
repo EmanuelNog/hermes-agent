@@ -1,0 +1,157 @@
+[
+ {
+  "policy": "current",
+  "before_tokens": 197272,
+  "after_tokens": 50109,
+  "after_text_tokens": 50109,
+  "after_image_tokens": 0,
+  "answer_route": "opencode-go/gemini-4-argon",
+  "answer_mode": "batched_15_questions_one_call",
+  "reader_provider": "opencode-go",
+  "reader_model": "gemini-4-argon",
+  "judge_provider": "opencode-go",
+  "judge_model": "deepseek-v4.1-flash",
+  "recall_pct": 86.7,
+  "scores": [
+   1,
+   1,
+   1,
+   2,
+   1,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2
+  ],
+  "compress_seconds": 52.0,
+  "summary_error": null,
+  "compaction_calls": 1,
+  "compaction_input_tokens": 50764,
+  "compaction_output_tokens": 9243,
+  "compaction_model": "deepseek-v4.1-flash",
+  "compaction_cost_usd": null,
+  "batch_answer_seconds": 7.5,
+  "batch_answer_finish_reason": "STOP",
+  "batch_answer_usage": {
+   "candidatesTokensDetails": [
+    {
+     "modality": "TEXT",
+     "tokenCount": 540
+    }
+   ],
+   "promptTokensDetails": [
+    {
+     "modality": "TEXT",
+     "tokenCount": 40078
+    }
+   ],
+   "candidatesTokenCount": 540,
+   "promptTokenCount": 40078,
+   "totalTokenCount": 40618,
+   "cost": 0,
+   "opencode": {
+    "billing_source": "go",
+    "list_cost": 0.171112,
+    "allowance": 0.684448,
+    "tokens": {
+     "input": 40078,
+     "output": 540,
+     "reasoning": 0,
+     "cache_read": 0,
+     "cache_write_5m": 0,
+     "cache_write_1h": 0
+    }
+   }
+  },
+  "batch_parse_error": null
+ },
+ {
+  "policy": "pxpipe",
+  "before_tokens": 197272,
+  "after_tokens": 74811,
+  "after_text_tokens": 43451,
+  "after_image_tokens": 31360,
+  "answer_route": "opencode-go/gemini-4-argon",
+  "answer_mode": "batched_15_questions_one_call",
+  "reader_provider": "opencode-go",
+  "reader_model": "gemini-4-argon",
+  "judge_provider": "opencode-go",
+  "judge_model": "deepseek-v4.1-flash",
+  "recall_pct": 100.0,
+  "scores": [
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2
+  ],
+  "compress_seconds": 5.2,
+  "summary_error": null,
+  "compaction_calls": 0,
+  "compaction_cost_usd": 0.0,
+  "compaction_model": "pxpipe render (dense)",
+  "image_tokens": 31360,
+  "pages_rendered": 22,
+  "pages_sent": 22,
+  "rendered_chars": 599219,
+  "region_chars": 590956,
+  "region_rows": 227,
+  "coverage_pct": 100.0,
+  "dropped_glyphs": 489,
+  "arm_reader": "nous/google/gemini-4-argon",
+  "batch_answer_seconds": 18.1,
+  "batch_answer_finish_reason": "STOP",
+  "batch_answer_usage": {
+   "candidatesTokensDetails": [
+    {
+     "modality": "TEXT",
+     "tokenCount": 646
+    }
+   ],
+   "promptTokensDetails": [
+    {
+     "modality": "TEXT",
+     "tokenCount": 32814
+    },
+    {
+     "modality": "IMAGE",
+     "tokenCount": 23726
+    }
+   ],
+   "candidatesTokenCount": 646,
+   "promptTokenCount": 56540,
+   "totalTokenCount": 57186,
+   "cost": 0,
+   "opencode": {
+    "billing_source": "go",
+    "list_cost": 0.23908,
+    "allowance": 0.95632,
+    "tokens": {
+     "input": 56540,
+     "output": 646,
+     "reasoning": 0,
+     "cache_read": 0,
+     "cache_write_5m": 0,
+     "cache_write_1h": 0
+    }
+   }
+  },
+  "batch_parse_error": null
+ }
+]

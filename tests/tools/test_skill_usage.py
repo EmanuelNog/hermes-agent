@@ -3,6 +3,7 @@
 import json
 import multiprocessing as mp
 import os
+import time
 from pathlib import Path
 
 import pytest
@@ -573,11 +574,76 @@ def test_foreground_create_stamps_learn_provenance_not_agent(skills_home):
     skill_usage.record_created("taught-skill", agent_created=False)
     rec = skill_usage.get_record("taught-skill")
     assert rec["created_by"] == "learn"
+    assert rec["origin"] == "agent", "a local creation path records provenance, distinct from the opt-in"
     assert not skill_usage.is_curator_managed("taught-skill")
     # And the background path is unchanged.
     skill_usage.record_created("agent-skill", agent_created=True)
     assert skill_usage.get_record("agent-skill")["created_by"] == "agent"
+    assert skill_usage.get_record("agent-skill")["origin"] == "agent"
     assert skill_usage.is_curator_managed("agent-skill")
+
+
+# ---------------------------------------------------------------------------
+# Provenance origin — unknown vs agent, recorded on every creation path (#67140)
+# ---------------------------------------------------------------------------
+
+def test_provenance_unknown_for_unrecorded_local_skill(skills_home):
+    from tools.skill_usage import provenance, record_origin
+    skills_dir = skills_home / "skills"
+    _write_skill(skills_dir, "hand-made")
+    assert provenance("hand-made") == "unknown", "a null default is not a classification"
+    # A telemetry record with no create marker is still unknown, not agent.
+    (skills_dir / ".usage.json").write_text(
+        json.dumps({"hand-made": {"created_by": None, "use_count": 3}}), encoding="utf-8")
+    assert provenance("hand-made") == "unknown"
+    # created_by is the curator opt-in, not provenance: an adopted record still reads unknown.
+    (skills_dir / ".usage.json").write_text(
+        json.dumps({"hand-made": {"created_by": "agent", "use_count": 3}}), encoding="utf-8")
+    assert provenance("hand-made") == "unknown"
+    record_origin("hand-made", "agent")
+    assert provenance("hand-made") == "agent"
+
+
+def test_provenance_derives_bundled_hub_and_seed_records_origin(skills_home):
+    from tools.skill_usage import (
+        load_usage, provenance, record_installed, seed_record_if_missing)
+    skills_dir = skills_home / "skills"
+    _write_skill(skills_dir, "bundled-one")
+    (skills_dir / ".bundled_manifest").write_text("bundled-one:abc\n", encoding="utf-8")
+    assert provenance("bundled-one") == "bundled"
+
+    _write_skill(skills_dir, "local-one")
+    seed_record_if_missing("local-one")
+    rec = load_usage()["local-one"]
+    assert rec["origin"] == "unknown" and rec["created_by"] is None
+    assert provenance("local-one") == "unknown"
+
+    record_installed("hub-one")
+    assert load_usage()["hub-one"]["origin"] == "hub"
+    assert provenance("hub-one") == "hub"
+
+
+def test_creation_paths_record_origin_for_file_and_terminal_writes(skills_home):
+    from tools.skill_usage import (
+        load_usage, note_skill_tree_writes, note_skill_write, provenance)
+    skills_dir = skills_home / "skills"
+    md = _write_skill(skills_dir, "written-by-tool", category="tools") / "SKILL.md"
+    assert note_skill_write(md) is True
+    assert provenance("written-by-tool") == "agent"
+    assert load_usage()["written-by-tool"]["origin"] == "agent"
+
+    # An owner-recorded skill is not reclassified as agent; its origin is recorded instead.
+    bundled_md = _write_skill(skills_dir, "bundled-one") / "SKILL.md"
+    (skills_dir / ".bundled_manifest").write_text("bundled-one:abc\n", encoding="utf-8")
+    assert note_skill_write(bundled_md) is False
+    assert provenance("bundled-one") == "bundled"
+    assert load_usage()["bundled-one"]["origin"] == "bundled"
+
+    # The terminal path catches a SKILL.md written by a command naming skills.
+    _write_skill(skills_dir, "terminal-skill")
+    since = time.time() - 5
+    assert "terminal-skill" in note_skill_tree_writes(since)
+    assert provenance("terminal-skill") == "agent"
 
 
 def test_skill_file_lock_is_reentrant_in_thread_and_exclusive_across_threads(tmp_path):

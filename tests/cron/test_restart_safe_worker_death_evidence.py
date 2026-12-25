@@ -94,6 +94,7 @@ else:
     with use_cron_store(home):
         # A lost worker must obey the same bounded history as normal finishes.
         monkeypatch.setattr(executions, "MAX_TERMINAL_EXECUTIONS", 2)
+        monkeypatch.setattr(executions, "EXECUTION_RETENTION_DAYS", 0)
         for index in range(executions.MAX_TERMINAL_EXECUTIONS):
             old = executions.create_execution(f"old-{index}", source="direct")
             executions.finish_execution(old["id"], success=True)

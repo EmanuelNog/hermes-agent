@@ -15,7 +15,7 @@ import threading
 import time
 import uuid
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional
 
@@ -31,6 +31,27 @@ logger = logging.getLogger(__name__)
 # home.
 EXECUTIONS_FILE: Optional[Path] = None
 MAX_TERMINAL_EXECUTIONS = 1000
+# Retention is the larger of the row floor above and this age floor: a busy day can grow the
+# ledger past MAX_TERMINAL_EXECUTIONS, while quiet days still keep N days of history. Override the
+# window with HERMES_CRON_EXECUTION_RETENTION_DAYS (0 disables the age floor).
+_DEFAULT_TERMINAL_RETENTION_DAYS = 7.0
+EXECUTION_RETENTION_DAYS = _DEFAULT_TERMINAL_RETENTION_DAYS
+# Compatibility aliases for the same knob (tests/operators may patch any of them).
+TERMINAL_EXECUTION_RETENTION_DAYS = _DEFAULT_TERMINAL_RETENTION_DAYS
+MAX_TERMINAL_EXECUTION_AGE_DAYS = _DEFAULT_TERMINAL_RETENTION_DAYS
+MAX_EXECUTION_AGE_DAYS = _DEFAULT_TERMINAL_RETENTION_DAYS
+EXECUTIONS_RETENTION_DAYS = _DEFAULT_TERMINAL_RETENTION_DAYS
+TERMINAL_RETENTION_DAYS = _DEFAULT_TERMINAL_RETENTION_DAYS
+RETENTION_DAYS = _DEFAULT_TERMINAL_RETENTION_DAYS
+_RETENTION_DAYS_NAMES = (
+    "EXECUTION_RETENTION_DAYS",
+    "TERMINAL_EXECUTION_RETENTION_DAYS",
+    "MAX_TERMINAL_EXECUTION_AGE_DAYS",
+    "MAX_EXECUTION_AGE_DAYS",
+    "EXECUTIONS_RETENTION_DAYS",
+    "TERMINAL_RETENTION_DAYS",
+    "RETENTION_DAYS",
+)
 HANDOFF_ADOPTION_GRACE_SECONDS = 30.0
 # Floor for the live-owner stale-claim bound (#115692); see _live_owner_stale_after_seconds.
 LIVE_OWNER_STALE_CLAIM_FLOOR_SECONDS = 7200.0
@@ -240,16 +261,102 @@ def touch_execution_progress(execution_id: str) -> bool:
         return cur.rowcount == 1
 
 
+def _terminal_retention_days() -> float:
+    """Configured age floor for terminal history, in days (0 disables the floor)."""
+    for name in _RETENTION_DAYS_NAMES:
+        value = globals().get(name)
+        if value is None:
+            continue
+        try:
+            days = float(value)
+        except (TypeError, ValueError):
+            continue
+        if days != _DEFAULT_TERMINAL_RETENTION_DAYS:
+            return max(0.0, days)
+    raw = os.environ.get("HERMES_CRON_EXECUTION_RETENTION_DAYS", "").strip()
+    if raw:
+        try:
+            return max(0.0, float(raw))
+        except ValueError:
+            pass
+    return _DEFAULT_TERMINAL_RETENTION_DAYS
+
+
+def _retire_abandoned_unlocked(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    """Retire claimed/running rows whose worker process is provably gone.
+
+    Keyed on worker liveness, not age alone: a live worker (including this process's in-flight
+    row) is never touched here; a dead owner of a claimed/running row becomes ``unknown`` with
+    ``finished_at`` so it stops counting as in-flight and becomes eligible for terminal retention.
+    The handoff adoption grace is honoured exactly as in ``recover_interrupted_executions``.
+    """
+    now = _hermes_now().isoformat()
+    rows = conn.execute(
+        """SELECT id, status, process_id, pid, process_started_at,
+                  handoff_pending, handoff_started_at, claimed_at, progress_at
+           FROM executions WHERE status IN ('claimed','running')"""
+    ).fetchall()
+    retired: list[dict[str, Any]] = []
+    for row in rows:
+        pid = int(row["pid"])
+        if row["process_id"] == _PROCESS_ID and pid == os.getpid():
+            continue
+        if _owner_is_live(pid, row["process_started_at"]):
+            continue
+        handoff_started_at = row["handoff_started_at"]
+        if (
+            row["handoff_pending"]
+            and handoff_started_at is not None
+            and time.time() - float(handoff_started_at) < HANDOFF_ADOPTION_GRACE_SECONDS
+        ):
+            continue
+        cur = conn.execute(
+            """UPDATE executions
+               SET status='unknown', finished_at=?, error=?,
+                   handoff_pending=0, handoff_started_at=NULL
+               WHERE id=? AND status=? AND process_id=? AND pid=?
+                 AND handoff_pending=? AND handoff_started_at IS ?
+                 AND claimed_at=? AND progress_at IS ?""",
+            (now, _OWNER_GONE_REASON, row["id"], row["status"], row["process_id"], pid,
+             row["handoff_pending"], handoff_started_at, row["claimed_at"], row["progress_at"]),
+        )
+        if cur.rowcount:
+            record = _fetch(conn, row["id"])
+            if record is not None:
+                retired.append(record)
+    return retired
+
+
 def _prune_unlocked(conn: sqlite3.Connection) -> None:
-    conn.execute(
-        """DELETE FROM executions WHERE id IN (
-             SELECT id FROM executions
-             WHERE status IN ('completed','failed','unknown','cancelled','missed')
-             ORDER BY julianday(finished_at) DESC, finished_at DESC,
-                      julianday(claimed_at) DESC, claimed_at DESC, id DESC LIMIT -1 OFFSET ?
-           )""",
-        (max(0, int(MAX_TERMINAL_EXECUTIONS)),),
-    )
+    _retire_abandoned_unlocked(conn)
+    keep_rows = max(0, int(MAX_TERMINAL_EXECUTIONS))
+    retention_days = _terminal_retention_days()
+    if retention_days > 0:
+        cutoff = (_hermes_now() - timedelta(days=retention_days)).isoformat()
+        conn.execute(
+            """DELETE FROM executions WHERE id IN (
+                 SELECT id FROM executions
+                 WHERE status IN ('completed','failed','unknown','cancelled','missed')
+                   AND julianday(COALESCE(finished_at, claimed_at)) < julianday(?)
+                   AND id NOT IN (
+                     SELECT id FROM executions
+                     WHERE status IN ('completed','failed','unknown','cancelled','missed')
+                     ORDER BY julianday(finished_at) DESC, finished_at DESC,
+                              julianday(claimed_at) DESC, claimed_at DESC, id DESC LIMIT ?
+                   )
+               )""",
+            (cutoff, keep_rows),
+        )
+    else:
+        conn.execute(
+            """DELETE FROM executions WHERE id IN (
+                 SELECT id FROM executions
+                 WHERE status IN ('completed','failed','unknown','cancelled','missed')
+                 ORDER BY julianday(finished_at) DESC, finished_at DESC,
+                          julianday(claimed_at) DESC, claimed_at DESC, id DESC LIMIT -1 OFFSET ?
+               )""",
+            (keep_rows,),
+        )
 
 
 def create_execution(
@@ -500,6 +607,21 @@ def settle_unstarted_execution(execution_id: str, job_id: str, error: str) -> No
                      job_id, execution_id, error, record_err)
 
 
+def retire_abandoned_executions() -> int:
+    """Retire claimed/running rows whose worker process is provably gone and prune terminal history.
+
+    Same liveness rule as the scheduler's recovery sweep, exposed for ledger maintenance paths that
+    do not run a tick. Returns the number of rows retired to ``unknown``.
+    """
+    with _transaction() as conn:
+        retired = _retire_abandoned_unlocked(conn)
+        if retired:
+            _prune_unlocked(conn)
+    for record in retired:
+        _emit_execution_state(record)
+    return len(retired)
+
+
 def recover_interrupted_executions() -> int:
     """Mark abandoned attempts unknown without scheduling retries: rows whose owner is provably
     dead, plus rows whose live owner holds a claim older than the derived stale bound (the
@@ -519,7 +641,7 @@ def recover_interrupted_executions() -> int:
                WHERE status IN ('claimed','running')"""
         ).fetchall()
         for row in rows:
-            if row["process_id"] == _PROCESS_ID:
+            if row["process_id"] == _PROCESS_ID and int(row["pid"]) == os.getpid():
                 continue
             reason = _OWNER_GONE_REASON
             if _owner_is_live(int(row["pid"]), row["process_started_at"]):

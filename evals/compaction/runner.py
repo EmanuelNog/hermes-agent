@@ -419,7 +419,8 @@ def run_policy(name: str, spec: dict, messages, questions, out_dir: Path,
             )
         else:
             query = None
-            answer = _call(ANSWER_PROMPT.format(context=context_text, question=qa["q"]), max_tokens=400)
+            if not media:
+                answer = _call(ANSWER_PROMPT.format(context=context_text, question=qa["q"]), max_tokens=400)
         if media:
             # The collapsed region is pixels, not text: same question, same stub
             # context (head + tail), the pages attached after it.

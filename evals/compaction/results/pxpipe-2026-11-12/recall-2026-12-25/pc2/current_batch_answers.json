@@ -1,0 +1,136 @@
+{
+ "lineage": "pc2",
+ "arm": "current",
+ "answer_mode": "batched_15_questions_one_call",
+ "reader_provider": "opencode-go",
+ "reader_model": "gemini-4-argon",
+ "key_label": "OPENCODE_GO_API_KEY_3",
+ "session": "pxpipe-recall-pc2-current",
+ "seconds": 7.5,
+ "finish_reason": "STOP",
+ "usage": {
+  "candidatesTokensDetails": [
+   {
+    "modality": "TEXT",
+    "tokenCount": 540
+   }
+  ],
+  "promptTokensDetails": [
+   {
+    "modality": "TEXT",
+    "tokenCount": 40078
+   }
+  ],
+  "candidatesTokenCount": 540,
+  "promptTokenCount": 40078,
+  "totalTokenCount": 40618,
+  "cost": 0,
+  "opencode": {
+   "billing_source": "go",
+   "list_cost": 0.171112,
+   "allowance": 0.684448,
+   "tokens": {
+    "input": 40078,
+    "output": 540,
+    "reasoning": 0,
+    "cache_read": 0,
+    "cache_write_5m": 0,
+    "cache_write_1h": 0
+   }
+  }
+ },
+ "parse_error": null,
+ "answers": [
+  {
+   "i": 1,
+   "q": "Which GitHub issue did the assistant cite for the regression where a WSL2 distro shuts down ~15-20 seconds after the last terminal closes even with systemd services running?",
+   "gold": "microsoft/WSL #13416",
+   "answer": "NOT IN CONTEXT; likely microsoft/WSL#13416 or microsoft/WSL#6021 from the Anchor Index."
+  },
+  {
+   "i": 2,
+   "q": "What exact PowerShell command did the assistant give as an example to raw-attach physical drive 2 at the whole-disk level to the WSL2 VM without auto-mounting partitions?",
+   "gold": "wsl --mount \\\\.\\PHYSICALDRIVE2 --bare",
+   "answer": "NOT IN CONTEXT; wsl --mount \\\\.\\PHYSICALDRIVE2 --bare"
+  },
+  {
+   "i": 3,
+   "q": "According to the `franken-ocr` skill inspected during architecture evaluation, at what path does the `franken-ocr` Hermes plugin repository live?",
+   "gold": "~/Projects/franken-ocr-plugin",
+   "answer": "NOT IN CONTEXT; /home/agentuser/Projects/franken-ocr-plugin"
+  },
+  {
+   "i": 4,
+   "q": "What operating system runs on the user's router, allowing the wake architecture to install Tailscale on it and run `etherwake` over SSH?",
+   "gold": "OpenWrt",
+   "answer": "The user's router runs OpenWrt."
+  },
+  {
+   "i": 5,
+   "q": "Which `microsoft/WSL` GitHub issue number did the assistant cite to explain why the `wslc` container preview breaks AMD ROCm GPU passthrough?",
+   "gold": "#40988",
+   "answer": "NOT IN CONTEXT; the context cites GH #40988 (likely moby/moby#40988) rather than a microsoft/WSL issue number."
+  },
+  {
+   "i": 6,
+   "q": "To what exact absolute file path was the dual-boot second-PC architecture plan written?",
+   "gold": "/home/agentuser/.hermes/plans/2026-09-15_203411-second-pc-dualboot-agent-node.md",
+   "answer": "The plan was written to `/home/agentuser/.hermes/plans/2026-09-15_203411-second-pc-dualboot-agent-node.md`."
+  },
+  {
+   "i": 7,
+   "q": "In the plan's hibernation guard rules, what exact options string must be passed to `mount -o` when mounting a filesystem read-only while a hibernation image exists to prevent journal-replay writes?",
+   "gold": "ro,noload",
+   "answer": "The exact options string required is `ro,noload`."
+  },
+  {
+   "i": 8,
+   "q": "Which sibling btrfs subvolume was added to the plan to store pre-session read-only snapshots taken from WSL so they do not conflict with native Snapper?",
+   "gold": "@snapshots-wsl",
+   "answer": "The `@snapshots-wsl` subvolume was added to store WSL-side read-only snapshots."
+  },
+  {
+   "i": 9,
+   "q": "Because Windows OpenSSH ignores `~/.ssh/authorized_keys` for accounts in the Administrators group, in what exact file path on Windows was the agent's SSH public key placed?",
+   "gold": "C:\\ProgramData\\ssh\\administrators_authorized_keys",
+   "answer": "The SSH public key was placed in `C:\\ProgramData\\ssh\\administrators_authorized_keys`."
+  },
+  {
+   "i": 10,
+   "q": "When SSH login to `win-desktop` (`100.103.247.116`) initially failed with `Invalid user EmanuelNog`, what was the actual local Windows administrator username configured in `/home/agentuser/.ssh/config` that resolved the failure?",
+   "gold": "nogg",
+   "answer": "The actual local Windows administrator username configured was `nogg`."
+  },
+  {
+   "i": 11,
+   "q": "Which full Docker Hub image reference (`<namespace>/<repo>:<tag>`) did the assistant confirm was published online before unregistering the 14.2 GB `Arch` WSL2 distro?",
+   "gold": "emanuelnog/comfyui-rocm-arch-base:latest",
+   "answer": "The assistant confirmed the published image reference `emanuelnog/comfyui-rocm-arch-base:latest`."
+  },
+  {
+   "i": 12,
+   "q": "To what absolute directory path on `agentpod` did the assistant extract and sha256-verify the ROCm DXG bridge libraries (`libdxcore.so` and `librocdxg.so*`) before deleting the `Arch` WSL2 distro?",
+   "gold": "/home/agentuser/Projects/node2-preserved/rocm-libs",
+   "answer": "The libraries were extracted to `/home/agentuser/Projects/node2-preserved/rocm-libs/`."
+  },
+  {
+   "i": 13,
+   "q": "According to the prior Docker setup found in `C:\\Users\\nogg\\Documents\\code\\docker`, what device path does WSL2 expose for AMD GPU DirectX paravirtualization instead of `/dev/kfd` and `/dev/dri`?",
+   "gold": "/dev/dxg",
+   "answer": "WSL2 exposes `/dev/dxg` for AMD GPU DirectX paravirtualization."
+  },
+  {
+   "i": 14,
+   "q": "Which specific Ubuntu release did the user ask to switch the plan to after the prior-art integration, verified against AMD's `ubuntu/resolute` ROCm repository?",
+   "gold": "Ubuntu 26.04.1 LTS",
+   "answer": "The user asked to switch the plan to Ubuntu 26.04.1 LTS (\"Resolute Raccoon\")."
+  },
+  {
+   "i": 15,
+   "q": "At the end of the session, which Windows process was still holding `2,411,732 K` (~2.3 GB) of RAM while `Ubuntu-24.04` showed `Stopped`, prior to running `wsl --shutdown`?",
+   "gold": "vmmemWSL",
+   "answer": "The `vmmemWSL` process was holding ~2.3 GB of RAM before `wsl --shutdown` was run."
+  }
+ ],
+ "raw_text": "[\n  {\"i\": 1, \"answer\": \"NOT IN CONTEXT; likely microsoft/WSL#13416 or microsoft/WSL#6021 from the Anchor Index.\"},\n  {\"i\": 2, \"answer\": \"NOT IN CONTEXT; wsl --mount \\\\\\\\.\\\\PHYSICALDRIVE2 --bare\"},\n  {\"i\": 3, \"answer\": \"NOT IN CONTEXT; /home/agentuser/Projects/franken-ocr-plugin\"},\n  {\"i\": 4, \"answer\": \"The user's router runs OpenWrt.\"},\n  {\"i\": 5, \"answer\": \"NOT IN CONTEXT; the context cites GH #40988 (likely moby/moby#40988) rather than a microsoft/WSL issue number.\"},\n  {\"i\": 6, \"answer\": \"The plan was written to `/home/agentuser/.hermes/plans/2026-09-15_203411-second-pc-dualboot-agent-node.md`.\"},\n  {\"i\": 7, \"answer\": \"The exact options string required is `ro,noload`.\"},\n  {\"i\": 8, \"answer\": \"The `@snapshots-wsl` subvolume was added to store WSL-side read-only snapshots.\"},\n  {\"i\": 9, \"answer\": \"The SSH public key was placed in `C:\\\\ProgramData\\\\ssh\\\\administrators_authorized_keys`.\"},\n  {\"i\": 10, \"answer\": \"The actual local Windows administrator username configured was `nogg`.\"},\n  {\"i\": 11, \"answer\": \"The assistant confirmed the published image reference `emanuelnog/comfyui-rocm-arch-base:latest`.\"},\n  {\"i\": 12, \"answer\": \"The libraries were extracted to `/home/agentuser/Projects/node2-preserved/rocm-libs/`.\"},\n  {\"i\": 13, \"answer\": \"WSL2 exposes `/dev/dxg` for AMD GPU DirectX paravirtualization.\"},\n  {\"i\": 14, \"answer\": \"The user asked to switch the plan to Ubuntu 26.04.1 LTS (\\\"Resolute Raccoon\\\").\"},\n  {\"i\": 15, \"answer\": \"The `vmmemWSL` process was holding ~2.3 GB of RAM before `wsl --shutdown` was run.\"}\n]"
+}

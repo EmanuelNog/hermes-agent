@@ -99,11 +99,15 @@ def writer_mutex_until(lock, deadline, *, db=None, site=None):
         )
     if db is not None:
         db._writer_owner = (threading.current_thread().name, site, time.monotonic())
+        db._writer_phase = None
+        db._writer_phase_since = None
     try:
         yield
     finally:
         if db is not None:
             db._writer_owner = None
+            db._writer_phase = None
+            db._writer_phase_since = None
         lock.release()
 
 
@@ -120,7 +124,13 @@ def _log_writer_owner(db, waiter_site) -> None:
         holder = "an untracked holder (a read served on the writer connection, a checkpoint or maintenance)"
     else:
         name, site, since = owner
-        holder = f"thread {name!r} in {describe_site(site)} (held for {now - since:.1f}s)"
+        phase = getattr(db, "_writer_phase", None)
+        phase_since = getattr(db, "_writer_phase_since", None)
+        holder = f"thread {name!r} in {describe_site(site)} (held for {now - since:.1f}s"
+        if phase:
+            in_phase = (now - phase_since) if isinstance(phase_since, (int, float)) else 0.0
+            holder += f", in {phase} for {max(0.0, in_phase):.1f}s"
+        holder += ")"
     logger.warning(
         "%s: in-process writer mutex unavailable within write patience for %s on thread %r; held by %s. "
         "Not a foreign SQLite writer; the refused write is retried or deferred by its caller. "

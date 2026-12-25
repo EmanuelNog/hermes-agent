@@ -390,8 +390,8 @@ async def scan_skill_hub(identifier: str = "", profile: Optional[str] = None):
 async def get_skills(profile: Optional[str] = None):
     from hermes_cli.skills_config import get_disabled_skills
     from tools.skill_usage import (
-        _external_skill_names, _read_bundled_names, _read_hub_installed_names, activity_count, load_usage,
-        locked_skill_names)
+        _external_skill_names, _read_bundled_names, _read_hub_installed_names, activity_count,
+        load_usage, locked_skill_names, recorded_provenance)
 
     def _run():
         with _profile_scope(profile):
@@ -400,12 +400,10 @@ async def get_skills(profile: Optional[str] = None):
             catalog = _catalog_entries()
             usage = load_usage()
             # Set-based provenance (same classification as skill_usage.provenance,
-            # without a per-skill manifest read): hub > bundled > external > agent.
-            # "external" is mounted from skills.external_dirs and absent locally —
-            # externally authored, NOT learned. "agent" covers agent-authored AND
-            # local hand-made skills — the ones the user may edit/delete from the
-            # UI; external skills keep their in-place foreground edit rights
-            # regardless of label (commit 8c8fc6c1ec).
+            # without a per-skill manifest read): hub > bundled > external > recorded
+            # origin. An unrecorded local skill is 'unknown', never a silent 'agent'
+            # (issue #67140: created_by is the curator opt-in, not provenance). External
+            # mounts keep their in-place foreground edit rights regardless of label.
             bundled_names = _read_bundled_names()
             hub_names = _read_hub_installed_names()
             external_names = _external_skill_names() - bundled_names - hub_names
@@ -415,6 +413,7 @@ async def get_skills(profile: Optional[str] = None):
             name = entry["load_name"]
             skill_dir = entry["path"].parent
             revoked = entry.get("revoked") or ""
+            recorded = recorded_provenance(usage.get(name))
             row = {
                 "name": name,
                 "description": revoked or entry["description"],
@@ -427,7 +426,8 @@ async def get_skills(profile: Optional[str] = None):
                     "hub" if name in hub_names
                     else "bundled" if name in bundled_names
                     else "external" if name in external_names
-                    else "agent"),
+                    else recorded if recorded in ("agent", "bundled", "hub", "external")
+                    else "unknown"),
             }
             if revoked:
                 row["revoked"] = revoked

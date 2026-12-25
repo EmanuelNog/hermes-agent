@@ -1,0 +1,77 @@
+[
+ {
+  "q": "In Victor Taelin's OptChat reference implementation, what are the byte sizes for the `NODE` and `VIEW` constants?",
+  "gold": "512 bytes and 128,000 bytes",
+  "where": "| `NODE` | 512 bytes | target size of one summary line | ... | `VIEW` | 128,000 bytes | budget of the view"
+ },
+ {
+  "q": "Why does the OptChat specification forbid logging model thoughts (reasoning)?",
+  "gold": "Claude Sonnet's reasoning-extraction safeguard refused the compactor on thoughts in 112 of 630 first tries; without thoughts, 0 of 523.",
+  "where": "Claude Sonnet's\\ reasoning-extraction safeguard refused the compactor on thoughts in 112\\ of 630 first tries; without thoughts, 0 of 523."
+ },
+ {
+  "q": "Which npm package name is used to install Pi directly from npm?",
+  "gold": "@earendil-works/pi-coding-agent",
+  "where": "npm install -g --ignore-scripts @earendil-works/pi-coding-agent"
+ },
+ {
+  "q": "Which git source did the assistant keep installed in Pi for `pi-optchat` after removing the duplicate `npm:pi-optchat` package, and what was its commit hash and version?",
+  "gold": "git:github.com/jonaslsaa/pi-optchat at commit aa89a28, version 0.5.1",
+  "where": "pi install git:github.com/jonaslsaa/pi-optchat (HEAD aa89a28, release 0.5.1). I also removed a duplicate `npm:pi-optchat`"
+ },
+ {
+  "q": "How many offline tests passed when the assistant ran the test suite for `pi-optchat`?",
+  "gold": "56",
+  "where": "# tests 56 ... # pass 56 # fail 0"
+ },
+ {
+  "q": "What is the primary semantic deviation in `pi-optchat` regarding turn context compared to Victor Taelin's summary-only OptChat recipe?",
+  "gold": "Previous exchange kept verbatim.",
+  "where": "1. **Previous exchange kept verbatim.** Your last request (with any steering) and the final answer are included in full"
+ },
+ {
+  "q": "Where does `pi-optchat` store profile data by default on disk?",
+  "gold": "~/.optchat/profiles/<name>/",
+  "where": "Profile data lives in `~/.optchat/profiles/<name>/` (override the root with `OPTCHAT_HOME`)"
+ },
+ {
+  "q": "How does `pi-optchat` handle subagent report delivery differently from the original OptChat recipe?",
+  "gold": "Children report individually instead of per batch",
+  "where": "Children report individually instead of per batch, and can delegate two extra levels."
+ },
+ {
+  "q": "Which Pi slash command selects a profile's compactor model and thinking/effort level?",
+  "gold": "/optchat model",
+  "where": "| `/optchat model` | Compactor model and effort for this profile. |"
+ },
+ {
+  "q": "Which provider, model, and reasoning level did the user ask the assistant to connect the Pi agent to?",
+  "gold": "opencode-go, deepseek-v4-flash, at max reasoning",
+  "where": "connect the pi agent to our opencode go deepseek-v4-flash at max reasoning"
+ },
+ {
+  "q": "Which two compactor reasoning levels did the user instruct the assistant to compare before importing the full Hermes database?",
+  "gold": "low reasoning and reasoning off",
+  "where": "set the same model for the compactor with low reasoning, after the tree is build, start another clean tree and do the same with a reasoning off"
+ },
+ {
+  "q": "Where is the Hermes SQLite conversation database located, and how many sessions and messages did the initial query find in it?",
+  "gold": "/home/agentuser/.hermes/state.db with 378 sessions and 83,555 messages",
+  "where": "Found the Hermes DB: `~/.hermes/state.db` \u2014 378 sessions, 83,555 messages."
+ },
+ {
+  "q": "What API endpoint `baseUrl` and environment variable name does Pi's built-in `opencode-go` provider use for authentication?",
+  "gold": "https://opencode.ai/zen/go/v1 and OPENCODE_API_KEY",
+  "where": "provider id `opencode-go`, endpoint `https://opencode.ai/zen/go/v1`, env var `OPENCODE_API_KEY`"
+ },
+ {
+  "q": "What is the session ID of the active Hermes CLI session ('Review gist file') identified for the single-session import test, and what directory was created for the exporter project?",
+  "gold": "20261004_234220_423e04 and /home/agentuser/Projects/hermes-optchat-export",
+  "where": "20261004_234220_423e04|cli|193|2026-10-05 00:42:31|2026-10-05 00:42:31|Review gist file ... \"cwd\": \"/home/agentuser/Projects/hermes-optchat-export\""
+ },
+ {
+  "q": "What version was Pi updated to at the very end of the transcript when `pi update` was executed?",
+  "gold": "1.0.4",
+  "where": "Updated pi from 1.0.3 to 1.0.4"
+ }
+]

@@ -35,6 +35,9 @@ def test_usage_report_lists_plugin_skills_with_their_counts(usage_mod, tmp_path,
     rows = {r["name"]: r for r in usage_mod.usage_report()}
     assert rows["meshlike:model-3d"]["use_count"] == 2
     assert rows["meshlike:model-3d"]["provenance"] == "plugin"
+    assert rows["local-skill"]["provenance"] == "unknown"
+    usage_mod.record_origin("local-skill", "agent")
+    rows = {r["name"]: r for r in usage_mod.usage_report()}
     assert rows["local-skill"]["provenance"] == "agent"
     # A plugin skill is never handed to the curator: listing it must not make it a managed row.
     assert "meshlike:model-3d" not in {r["name"] for r in usage_mod.curated_report()}

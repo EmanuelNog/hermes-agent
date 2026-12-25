@@ -17,7 +17,6 @@ import queue
 import random
 import sqlite3
 import stat
-import struct
 import sys
 import threading
 import time
@@ -53,9 +52,13 @@ from persistence.sqlite._state.readpool import (
     note_read_pool_exhausted,
 )
 from persistence.sqlite._state import holders as _state_holders
+from persistence.sqlite._state import checkpointing as _checkpointing
 from persistence.sqlite._state import lockguard as _lockguard
 from persistence.sqlite._state.lockowners import log_write_lock_holders
-from persistence.sqlite._state.write import WriterMutexTimeout, read_site, write_site, writer_mutex_until
+from persistence.sqlite._state.checkpointing import wal_header_damage as _wal_header_damage
+from persistence.sqlite._state.write import (
+    WriterMutexTimeout, read_site, write_site, writer_mutex_until,
+)
 from persistence.sqlite._state.dbfile import (
     _chmod_pinned_inode, _connect_tracked_db, _fd_is_truly_unlinked, _is_operator_store_link, _prepare_connection_retirement,
     _read_sqlite_application_id, _stat_sqlite_sidecar_identity,
@@ -217,39 +220,6 @@ def _close_time_checkpoint_configurable() -> bool:
     """Whether this runtime can switch off SQLite's close-time checkpoint (Python 3.12+ ``setconfig``)."""
     return (getattr(sqlite3, "SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE", None) is not None
             and hasattr(sqlite3.Connection, "setconfig"))
-
-
-def _wal_header_damage(db_path: Path) -> Optional[str]:
-    """Why the -wal header is not one SQLite wrote, or None (absent or empty WAL is fine).
-
-    A handle that never read the damage still trusts its -shm index, so a checkpoint copies whatever
-    now sits at those -wal offsets over the main file (#146297 scenario B). O(1): magic, version,
-    page size and header checksum. SQLite holds no POSIX locks on -wal (they live on the main file
-    and -shm), so this plain open/close cancels none of the process's locks."""
-    wal_path = os.fspath(db_path) + "-wal"
-    try:
-        with open(wal_path, "rb") as fh:
-            head = fh.read(32)
-    except FileNotFoundError:
-        return None
-    except OSError as exc:
-        return f"an unreadable WAL header ({exc})"
-    if not head:
-        return None
-    if len(head) < 32:
-        return f"a truncated WAL header ({len(head)} bytes)"
-    magic, version, page_size = struct.unpack(">III", head[:12])
-    if (magic not in (0x377F0682, 0x377F0683) or version != 3007000
-            or page_size & (page_size - 1) or not 512 <= page_size <= 65536):
-        return "a WAL header SQLite did not write"
-    words = struct.unpack(("<", ">")[magic & 1] + "6I", head[:24])
-    s0 = s1 = 0
-    for i in range(0, 6, 2):
-        s0 = (s0 + words[i] + s1) & 0xFFFFFFFF
-        s1 = (s1 + words[i + 1] + s0) & 0xFFFFFFFF
-    if (s0, s1) != struct.unpack(">II", head[24:32]):
-        return "a WAL header with a bad checksum"
-    return None
 
 
 # Process-wide holder registry: long-lived in-process callers share ONE writer connection per resolved
@@ -422,6 +392,24 @@ class StoreHolder:
         self._fts_stale_retry_after = 0.0
         self._fts_stale_retry_interval = 0.0
         self._message_columns_cache: Optional[list[str]] = None
+        # Write-phase instrumentation (last completed write/checkpoint; code locations only).
+        self._writer_owner = None
+        self._writer_phase: Optional[str] = None
+        self._writer_phase_since: Optional[float] = None
+        self._writer_autocheckpoint_pages = -1
+        self._last_write_timing: dict[str, Any] = {}
+        self._last_checkpoint_timing: dict[str, Any] = {}
+        self._slow_write_logged_at = 0.0
+        self._slow_checkpoint_logged_at = 0.0
+        # Detached checkpoint connection: PASSIVE WAL checkpoints copy/fsync main-db pages
+        # (seconds on slow/WSL storage). Running them on the writer connection under the
+        # writer mutex turned every checkpoint into a global writer stall; this connection
+        # lets SQLite's concurrent-checkpoint path proceed while writers keep appending.
+        self._checkpoint_lock = threading.Lock()
+        self._checkpoint_conn: Optional[sqlite3.Connection] = None
+        self._checkpoint_conn_identity: Optional[tuple] = None
+        self._checkpoint_active = False
+        self._checkpoint_closed = False
         # The read connection each thread's open ``transcript_read_snapshot`` pinned.
         self._snapshot_pins = threading.local()
         self._conn: Optional[sqlite3.Connection] = None
@@ -533,6 +521,7 @@ class StoreHolder:
             raise StoreContention("full-text search is off")
         self._wal_active = _on_disk_journal_mode(conn) == "wal"
         apply_database_pragmas(conn, db_label="state.db")
+        _checkpointing.configure_writer_autocheckpoint(self, conn)
         conn.execute("PRAGMA foreign_keys=ON")
         _init_schema(self, for_fts_repair=True)
         self._protect_writer()
@@ -632,6 +621,7 @@ class StoreHolder:
             # normalize any sidecars that became visible during WAL setup.
             _secure_state_db_files(self.db_path)
             apply_database_pragmas(conn, db_label="state.db")
+            _checkpointing.configure_writer_autocheckpoint(self, conn)
             conn.execute("PRAGMA foreign_keys=ON")
         except BaseException:
             self._close_connection_quietly(conn)
@@ -1016,6 +1006,7 @@ class StoreHolder:
             ) from exc
         if self._wal_active:  # a reopened writer is a live generation holder like the first open
             self._wal_lock_guard = _lockguard.hold(self.db_path)
+        self._checkpoint_closed = False
         return conn
 
     def _execute_write(  # health: allow CC -- lock retry, rollback and repair share one deadline
@@ -1039,7 +1030,12 @@ class StoreHolder:
         # settlement unknown and must propagate — this helper owns non-idempotent transcript/counter
         # mutations, not just idempotent UPSERTs.
         ioerr_begin_retried = False
+        site = write_site(fn)
+        write_started = time.monotonic()
+        attempts = 0
         while True:
+            attempts += 1
+            attempt_started = time.monotonic()
             self._raise_if_db_corrupt(storage=True)
             # NOTE: the replaced/generation live probe runs INSIDE the lock below,
             # not here. close() mutates _conn and _db_sidecar_identity under that
@@ -1053,21 +1049,35 @@ class StoreHolder:
             # stable post-close state (identity cleared → adopt / reopen path).
             fn_started = False
             try:
-                with writer_mutex_until(self._lock, deadline, db=self, site=write_site(fn)):
+                with writer_mutex_until(self._lock, deadline, db=self, site=site):
+                    wait_s = time.monotonic() - attempt_started
                     self._raise_if_db_replaced()
                     conn = self._conn if self._conn is not None else self._reopen_after_close_locked(context="write")
+                    wal_before = _checkpointing.wal_file_size(self)
+                    begin_started = _checkpointing.set_writer_phase(self, "begin")
                     conn.execute("BEGIN IMMEDIATE")
+                    begin_s = time.monotonic() - begin_started
                     try:
                         fn_started = True
+                        fn_started_at = _checkpointing.set_writer_phase(self, "fn")
                         result = fn(conn)
+                        fn_s = time.monotonic() - fn_started_at
+                        commit_started = _checkpointing.set_writer_phase(self, "commit")
                         conn.commit()
+                        commit_s = time.monotonic() - commit_started
+                        wal_after = _checkpointing.wal_file_size(self)
                     except BaseException:
                         try:
                             conn.rollback()
                         except Exception:  # health: allow BLE001 S110 -- a failed rollback must not hide the error re-raised
                             pass
                         raise
-                # Success — periodic best-effort checkpoint + FTS merge.
+                # Success — record phase timings, then periodic best-effort checkpoint + FTS merge.
+                total_s = time.monotonic() - write_started
+                _checkpointing.record_write_timing(
+                    self, site, attempts=attempts, wait_s=wait_s, begin_s=begin_s, fn_s=fn_s,
+                    commit_s=commit_s, total_s=total_s, wal_before=wal_before, wal_after=wal_after,
+                )
                 self._write_count += 1
                 if self._write_count % self._CHECKPOINT_EVERY_N_WRITES == 0:
                     self._try_wal_checkpoint()
@@ -1500,37 +1510,20 @@ class StoreHolder:
             return "a deleted WAL generation (split-brain)"
         return None
 
-    def _try_wal_checkpoint(self) -> None:
-        """Best-effort PASSIVE WAL checkpoint; never raises. PASSIVE never blocks writers;
-        TRUNCATE corrupted B-trees on 65K+ page databases under exclusive-lock I/O pressure.
+    def _checkpoint_connection_for_current_file(self) -> Optional[sqlite3.Connection]:
+        """Compatibility wrapper; the detached connection logic lives in ``_state.checkpointing``."""
+        return _checkpointing.checkpoint_connection_for_current_file(self)
 
-        Previous TRUNCATE strategy caused B-tree corruption on large databases (65K+ pages) due to the
-        exclusive-lock I/O pressure from checkpointing thousands of frames at once (issue #45383).
-        """
-        if self._quarantine_reason() is not None:
-            return
-        acquired = self._lock.acquire(timeout=_CHECKPOINT_LOCK_TIMEOUT_S)
-        if not acquired:
-            # Best-effort maintenance: a writer busy past the bound has work in flight, and the
-            # WAL will be checkpointed on its next attempt rather than pinning this timer thread.
-            logger.debug("WAL checkpoint (PASSIVE) skipped: the writer mutex stayed busy")
-            return
-        try:
-            if self._conn is None:
-                return  # closed underneath the timer: nothing to checkpoint, nothing to re-guard
-            if self._wal_lock_guard:
-                _lockguard.hold(self.db_path, self._wal_lock_guard)  # a -shm minted after open
-            damage = _wal_header_damage(self.db_path)
-            if damage is not None:
-                logger.warning("WAL checkpoint (PASSIVE) skipped for %s: %s", self.db_path, damage)
-                return
-            result = self._conn.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchone()
-            if result and result[1] > 0:
-                logger.debug("WAL checkpoint: %d/%d pages checkpointed", result[2], result[1])
-        except Exception as exc:  # health: allow BLE001 -- a failed checkpoint is logged; the write has committed
-            logger.warning("WAL checkpoint (PASSIVE) failed: %s", exc)
-        finally:
-            self._lock.release()
+    def _execute_passive_checkpoint(self, conn: sqlite3.Connection):
+        """The one checkpoint statement (seam for tests and timing instrumentation)."""
+        return conn.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchone()
+
+    def _try_wal_checkpoint(self) -> None:
+        """Best-effort PASSIVE checkpoint on a detached connection; never raises.
+
+        The writer connection never auto-checkpoints; see ``_state.checkpointing`` for why
+        checkpointing on the writer connection under its mutex caused multi-second stalls."""
+        _checkpointing.try_wal_checkpoint(self, lock_timeout=_CHECKPOINT_LOCK_TIMEOUT_S)
 
     def __enter__(self) -> "StoreHolder":
         """``with StoreHolder(path) as holder:`` closes on exit; owners must release deterministically.
@@ -1576,6 +1569,13 @@ class StoreHolder:
         self._read_budget.notify_slot_returned()
         while self._evict_one_idle_read_conn():
             pass
+        # Retire the detached checkpoint connection before the writer closes: it is not the
+        # last connection yet (the writer is still open), so SQLite runs no close-time
+        # checkpoint from it. Serialized here, before taking the writer mutex, so a legacy
+        # writer-path checkpoint holding _checkpoint_lock cannot deadlock with _lock.
+        with self._checkpoint_lock:
+            self._checkpoint_closed = True
+            _checkpointing.close_checkpoint_conn(self)
         with self._lock:
             if self._conn:
                 generation_lost = not self.read_only and (

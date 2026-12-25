@@ -230,4 +230,11 @@ def _backfill_optional_provenance(quiet: bool = False) -> list[str]:
     if backfilled:  # atomic: a mid-write crash must not wipe provenance (reader resets bad JSON)
         atomic_write_text(ss._skills_dir() / ".hub" / "lock.json", tmp_prefix=".lock_",
                           content=json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+        # Backfill is an install path: record hub provenance in the usage sidecar as well
+        # as the lock, so a null created_by never reads as an unrecorded local skill (#67140).
+        try:
+            from tools.skill_usage import record_origins  # health: allow PLC0415 -- optional backfill loads the usage sidecar only when it actually backfilled
+            record_origins({name: "hub" for name in backfilled})
+        except Exception:
+            logger.debug("optional provenance backfill could not record usage origins", exc_info=True)
     return backfilled

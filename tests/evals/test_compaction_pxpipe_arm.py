@@ -63,3 +63,34 @@ def test_page_cap_shrinks_coverage_and_still_charges_tokens(tmp_path):
     # the tail is kept verbatim and the page count is stated in the stub
     assert any("dense image page" in (m.get("content") or "") for m in compressed)
     assert total_tokens(msgs) == before
+
+
+def test_runner_does_not_make_a_text_answer_call_for_media(monkeypatch, tmp_path):
+    """The image arm answers via call_vision; the text answer prompt must not be spent."""
+    from types import SimpleNamespace
+    from evals.compaction import runner
+    from evals.compaction.fixtures import synthetic_transcript
+
+    msgs = synthetic_transcript(10)
+    compressed = [{"role": "user", "content": "[Compacted context: 1 dense image page]"}, msgs[-1]]
+    cost = {"compaction_calls": 0, "compaction_cost_usd": 0.0, "compaction_model": "pxpipe render",
+            "media": [str(tmp_path / "page-0.png")], "image_tokens": 1, "_image_tokens": 1,
+            "arm_reader": "opencode-go/gemini-4-argon"}
+    monkeypatch.setattr(runner, "_compress_with_policy",
+                        lambda spec, messages: (compressed, SimpleNamespace(), cost))
+    seen = {}
+    monkeypatch.setattr(pxpipe_arm, "call_vision",
+                        lambda prompt, media, provider, model, **kw: seen.update(prompt=prompt, provider=provider, model=model) or "VISION")
+    prompts = []
+
+    def fake_call(prompt, max_tokens=2000):
+        prompts.append(prompt)
+        return '{"score": 2, "why": "ok"}'
+
+    monkeypatch.setattr(runner, "_call", fake_call)
+    out = runner.run_policy("pxpipe", {"engine": "pxpipe"}, msgs,
+                            [{"q": "Q?", "gold": "G", "where": "w"}], tmp_path)
+    assert seen["prompt"].startswith(pxpipe_arm.ANSWER_NOTE)
+    assert seen["provider"] == "opencode-go" and seen["model"] == "gemini-4-argon"
+    assert not any("You are an AI agent resuming a work session" in p for p in prompts), prompts
+    assert out["recall_pct"] == 100.0

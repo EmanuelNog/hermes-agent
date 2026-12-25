@@ -14,9 +14,16 @@ from pathlib import Path
 from typing import Any, Optional
 
 from terminal_backends.credential_files import to_agent_visible_cache_path
+from tools.terminal_tool_background import yield_to_background_handler
 from tools.user_device.routes import current_machine_shell
 
 logger = logging.getLogger("tools.terminal_tool")
+
+
+def _yield_kwargs(command: str, **ctx) -> dict:
+    """``env.execute`` kwargs enabling yield-to-background (local backend only)."""
+    handler = yield_to_background_handler(command=command, **ctx)
+    return {"yield_handler": handler} if handler is not None else {}
 
 
 @contextmanager
@@ -232,9 +239,19 @@ def finalize_foreground_result(
     *, command: str, result: dict, env: Any, env_type: str, effective_task_id: str,
     task_id: Optional[str], session_id: Optional[str], session_key: str,
     workdir: Optional[str], command_cwd: Optional[str], approval_note: Optional[str],
+    command_started: Optional[float] = None,
 ) -> str:
     """Turn a raw ``env.execute`` result into the tool's JSON result string."""
     from tools.terminal_tool import record_session_cwd
+
+    # A terminal command that names skills may have created one with cp/mkdir (outside
+    # skill_manage); record origin=agent for any SKILL.md it touched (#67140).
+    if command_started is not None and "skill" in command.lower():
+        try:
+            from tools.skill_usage import note_skill_tree_writes  # health: allow PLC0415 -- provenance sidecar loads on first terminal result
+            note_skill_tree_writes(command_started)
+        except Exception:
+            logger.debug("skill provenance scan failed", exc_info=True)
 
     # Record the cwd this command finished in as THIS session's durable cwd —
     # only when the command actually reported it (an interrupted/killed command

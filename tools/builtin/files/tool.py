@@ -962,6 +962,14 @@ def _note_edited(
             ledger.wrote(task_id, resolved, after_ver)
         elif expected_sha is not None:
             ledger.invalidate(task_id, resolved)
+    # A file-tool write can create or rewrite a skill's SKILL.md outside skill_manage; record
+    # origin=agent for local skills so provenance never falls back to a null default (#67140).
+    try:
+        from tools.skill_usage import note_skill_write  # health: allow PLC0415 -- provenance sidecar loads on first skill write, not with every file tool import
+        for p in paths:
+            note_skill_write(path_to_resolved.get(p) or p)
+    except Exception:
+        logger.debug("skill provenance hook failed", exc_info=True)
 
 
 # Whole-file rewrite hint: an overwrite of an existing file this large whose new content keeps at least

@@ -1,0 +1,192 @@
+{
+ "summary": {
+  "policy": "pxpipe",
+  "before_tokens": 197272,
+  "after_tokens": 74811,
+  "after_text_tokens": 43451,
+  "after_image_tokens": 31360,
+  "answer_route": "opencode-go/gemini-4-argon",
+  "answer_mode": "batched_15_questions_one_call",
+  "reader_provider": "opencode-go",
+  "reader_model": "gemini-4-argon",
+  "judge_provider": "opencode-go",
+  "judge_model": "deepseek-v4.1-flash",
+  "recall_pct": 100.0,
+  "scores": [
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2,
+   2
+  ],
+  "compress_seconds": 5.2,
+  "summary_error": null,
+  "compaction_calls": 0,
+  "compaction_cost_usd": 0.0,
+  "compaction_model": "pxpipe render (dense)",
+  "image_tokens": 31360,
+  "pages_rendered": 22,
+  "pages_sent": 22,
+  "rendered_chars": 599219,
+  "region_chars": 590956,
+  "region_rows": 227,
+  "coverage_pct": 100.0,
+  "dropped_glyphs": 489,
+  "arm_reader": "nous/google/gemini-4-argon",
+  "batch_answer_seconds": 18.1,
+  "batch_answer_finish_reason": "STOP",
+  "batch_answer_usage": {
+   "candidatesTokensDetails": [
+    {
+     "modality": "TEXT",
+     "tokenCount": 646
+    }
+   ],
+   "promptTokensDetails": [
+    {
+     "modality": "TEXT",
+     "tokenCount": 32814
+    },
+    {
+     "modality": "IMAGE",
+     "tokenCount": 23726
+    }
+   ],
+   "candidatesTokenCount": 646,
+   "promptTokenCount": 56540,
+   "totalTokenCount": 57186,
+   "cost": 0,
+   "opencode": {
+    "billing_source": "go",
+    "list_cost": 0.23908,
+    "allowance": 0.95632,
+    "tokens": {
+     "input": 56540,
+     "output": 646,
+     "reasoning": 0,
+     "cache_read": 0,
+     "cache_write_5m": 0,
+     "cache_write_1h": 0
+    }
+   }
+  },
+  "batch_parse_error": null
+ },
+ "results": [
+  {
+   "q": "Which GitHub issue did the assistant cite for the regression where a WSL2 distro shuts down ~15-20 seconds after the last terminal closes even with systemd services running?",
+   "gold": "microsoft/WSL #13416",
+   "answer": "The assistant cited `microsoft/WSL` issue `#13416`.",
+   "score": 2,
+   "why": "The answer exactly matches the gold reference, citing microsoft/WSL issue #13416."
+  },
+  {
+   "q": "What exact PowerShell command did the assistant give as an example to raw-attach physical drive 2 at the whole-disk level to the WSL2 VM without auto-mounting partitions?",
+   "gold": "wsl --mount \\\\.\\PHYSICALDRIVE2 --bare",
+   "answer": "The assistant gave the command `wsl --mount \\\\.\\PHYSICALDRIVE2 --bare`.",
+   "score": 2,
+   "why": "Exact match with the gold command."
+  },
+  {
+   "q": "According to the `franken-ocr` skill inspected during architecture evaluation, at what path does the `franken-ocr` Hermes plugin repository live?",
+   "gold": "~/Projects/franken-ocr-plugin",
+   "answer": "The `franken-ocr` Hermes plugin repository lives at `~/Projects/franken-ocr-plugin`.",
+   "score": 2,
+   "why": "The answer states the exact path ~/Projects/franken-ocr-plugin, matching the gold answer."
+  },
+  {
+   "q": "What operating system runs on the user's router, allowing the wake architecture to install Tailscale on it and run `etherwake` over SSH?",
+   "gold": "OpenWrt",
+   "answer": "The user's router runs OpenWrt.",
+   "score": 2,
+   "why": "The answer states the router runs OpenWrt, which exactly matches the gold answer."
+  },
+  {
+   "q": "Which `microsoft/WSL` GitHub issue number did the assistant cite to explain why the `wslc` container preview breaks AMD ROCm GPU passthrough?",
+   "gold": "#40988",
+   "answer": "The assistant cited `microsoft/WSL` issue `#40988`.",
+   "score": 2,
+   "why": "The answer cites the exact issue number #40988 matching the gold."
+  },
+  {
+   "q": "To what exact absolute file path was the dual-boot second-PC architecture plan written?",
+   "gold": "/home/agentuser/.hermes/plans/2026-09-15_203411-second-pc-dualboot-agent-node.md",
+   "answer": "The plan was written to `/home/agentuser/.hermes/plans/2026-09-15_203411-second-pc-dualboot-agent-node.md`.",
+   "score": 2,
+   "why": "The answer provides the exact absolute file path matching the gold answer."
+  },
+  {
+   "q": "In the plan's hibernation guard rules, what exact options string must be passed to `mount -o` when mounting a filesystem read-only while a hibernation image exists to prevent journal-replay writes?",
+   "gold": "ro,noload",
+   "answer": "The exact options string required for `mount -o` is `ro,noload`.",
+   "score": 2,
+   "why": "The answer exactly matches the gold requirement: ro,noload."
+  },
+  {
+   "q": "Which sibling btrfs subvolume was added to the plan to store pre-session read-only snapshots taken from WSL so they do not conflict with native Snapper?",
+   "gold": "@snapshots-wsl",
+   "answer": "The `@snapshots-wsl` sibling btrfs subvolume was added to store WSL pre-session snapshots.",
+   "score": 2,
+   "why": "The answer states `@snapshots-wsl`, which exactly matches the gold answer."
+  },
+  {
+   "q": "Because Windows OpenSSH ignores `~/.ssh/authorized_keys` for accounts in the Administrators group, in what exact file path on Windows was the agent's SSH public key placed?",
+   "gold": "C:\\ProgramData\\ssh\\administrators_authorized_keys",
+   "answer": "The SSH public key was placed in `C:\\ProgramData\\ssh\\administrators_authorized_keys`.",
+   "score": 2,
+   "why": "The answer gives the exact file path matching the gold answer."
+  },
+  {
+   "q": "When SSH login to `win-desktop` (`100.103.247.116`) initially failed with `Invalid user EmanuelNog`, what was the actual local Windows administrator username configured in `/home/agentuser/.ssh/config` that resolved the failure?",
+   "gold": "nogg",
+   "answer": "The actual local Windows administrator username configured was `nogg`.",
+   "score": 2,
+   "why": "The answer correctly identifies the local Windows administrator username as `nogg`, matching the gold answer."
+  },
+  {
+   "q": "Which full Docker Hub image reference (`<namespace>/<repo>:<tag>`) did the assistant confirm was published online before unregistering the 14.2 GB `Arch` WSL2 distro?",
+   "gold": "emanuelnog/comfyui-rocm-arch-base:latest",
+   "answer": "The assistant confirmed `emanuelnog/comfyui-rocm-arch-base:latest` was published on Docker Hub.",
+   "score": 2,
+   "why": "The answer exactly matches the gold Docker Hub image reference."
+  },
+  {
+   "q": "To what absolute directory path on `agentpod` did the assistant extract and sha256-verify the ROCm DXG bridge libraries (`libdxcore.so` and `librocdxg.so*`) before deleting the `Arch` WSL2 distro?",
+   "gold": "/home/agentuser/Projects/node2-preserved/rocm-libs",
+   "answer": "The libraries were extracted and verified into `/home/agentuser/Projects/node2-preserved/rocm-libs/`.",
+   "score": 2,
+   "why": "The answer states the exact absolute path matching the gold answer, /home/agentuser/Projects/node2-preserved/rocm-libs."
+  },
+  {
+   "q": "According to the prior Docker setup found in `C:\\Users\\nogg\\Documents\\code\\docker`, what device path does WSL2 expose for AMD GPU DirectX paravirtualization instead of `/dev/kfd` and `/dev/dri`?",
+   "gold": "/dev/dxg",
+   "answer": "WSL2 exposes `/dev/dxg` for AMD GPU DirectX paravirtualization.",
+   "score": 2,
+   "why": "The answer correctly states that WSL2 exposes /dev/dxg, matching the gold answer."
+  },
+  {
+   "q": "Which specific Ubuntu release did the user ask to switch the plan to after the prior-art integration, verified against AMD's `ubuntu/resolute` ROCm repository?",
+   "gold": "Ubuntu 26.04.1 LTS",
+   "answer": "The user asked to switch the plan to Ubuntu 26.04.1 LTS (\"Resolute Raccoon\").",
+   "score": 2,
+   "why": "The answer states Ubuntu 26.04.1 LTS, matching the gold answer exactly (with additional but consistent codename detail)."
+  },
+  {
+   "q": "At the end of the session, which Windows process was still holding `2,411,732 K` (~2.3 GB) of RAM while `Ubuntu-24.04` showed `Stopped`, prior to running `wsl --shutdown`?",
+   "gold": "vmmemWSL",
+   "answer": "The `vmmemWSL` process was still holding `2,411,732 K` of RAM.",
+   "score": 2,
+   "why": "The answer correctly identifies vmmemWSL as the process holding the RAM."
+  }
+ ]
+}

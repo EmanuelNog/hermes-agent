@@ -28,7 +28,7 @@ for _stream in (sys.stdout, sys.stderr):
             _reconfigure(encoding="utf-8", errors="replace")
 from hermes_constants import get_bundled_skills_dir, get_hermes_home, get_optional_skills_dir
 from agent.skill_utils import ESSENTIAL_SKILLS, is_excluded_skill_path
-from tools.skill_usage import read_skill_name
+from tools.skill_usage import read_skill_name, record_origins
 from tools.skills_sync_optional import (
     _backfill_optional_provenance, _ignore_runtime_cache, _is_runtime_cache, _read_hub_install_paths,
 )
@@ -572,6 +572,10 @@ def sync_skills(quiet: bool = False) -> dict:
         {name: entry for name, entry in st.reference_inventory.items() if name in st.manifest},
     )
     _write_manifest(st.manifest)
+    # Record bundled provenance on the usage sidecar too: the manifest is the built-in
+    # record, but a path that only reads .usage.json would otherwise see an unrecorded
+    # (null) local skill and hide the origin (#67140). One locked write for the whole sync.
+    record_origins({name: "bundled" for name in st.manifest})
     return {
         "copied": st.copied, "updated": st.updated, "skipped": st.skipped, "user_modified": st.user_modified,
         "cleaned": cleaned, "suppressed": st.suppressed, "relocated": st.relocated,

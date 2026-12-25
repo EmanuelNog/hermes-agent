@@ -558,6 +558,43 @@ class TestDroppedBuiltinProvenance:
 
         assert provenance("resurrected") == "bundled"
 
+    def test_sync_records_bundled_origin_in_usage_sidecar(self, tmp_path):
+        from hermes_constants import get_hermes_home
+        from tools.skill_usage import load_usage, provenance
+
+        skills = get_hermes_home() / "skills"
+        self._sync(self._bundled(tmp_path, "kept", "dropped"))
+        (skills / ".archive").mkdir(exist_ok=True)
+        self._sync(self._bundled(tmp_path, "kept"))
+
+        usage = load_usage()
+        assert usage["kept"]["origin"] == "bundled"
+        assert usage["dropped"]["origin"] == "bundled", "a dropped built-in on disk keeps provenance"
+        assert provenance("dropped") == "bundled"
+
+
+class TestOptionalBackfillOrigin:
+    def test_optional_backfill_records_hub_origin(self, tmp_path):
+        from hermes_constants import get_hermes_home
+        from tools.skill_usage import load_usage, provenance
+
+        opt = tmp_path / "optional-skills"
+        src = opt / "cat" / "opt-one"
+        src.mkdir(parents=True)
+        (src / "SKILL.md").write_text("---\nname: opt-one\ndescription: d\n---\n# opt\n")
+        dst = get_hermes_home() / "skills" / "cat" / "opt-one"
+        shutil.copytree(src, dst)
+        bundled = tmp_path / "bundled-empty"
+        bundled.mkdir()
+
+        with patch("tools.skills_sync._get_bundled_dir", return_value=bundled), \
+                patch("tools.skills_sync._get_optional_dir", return_value=opt):
+            result = sync_skills(quiet=True)
+
+        assert "opt-one" in result["optional_provenance_backfilled"]
+        assert load_usage()["opt-one"]["origin"] == "hub"
+        assert provenance("opt-one") == "hub"
+
 
 class TestGetBundledDir:
     def test_env_var_override_with_default_fallback(self, tmp_path, monkeypatch):
