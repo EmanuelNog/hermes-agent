@@ -20,6 +20,7 @@ import { STREAM_BATCH_MS } from '../config/timing.js'
 import { buildSetupRequiredSections, setupRequiredTitle } from '../content/setup.js'
 import { mergeUsage, usageFromTick } from '../domain/usage.js'
 import { t } from '../i18n/runtime.js'
+import { type BellSignal, shouldRingBell } from '../lib/bell.js'
 import { billingDialogCopy, usageLimitDialog } from '../lib/billingDialog.js'
 import { type ImageAttachment, stageImagePath } from '../lib/imageAttachments.js'
 import { isTodoDone } from '../lib/liveProgress.js'
@@ -583,6 +584,7 @@ function writeHeldOutcomes(sys: (text: string) => void) {
 
 interface ErrorEventSinks {
   panel: GatewayEventHandlerContext['transcript']['panel']
+  ringAttentionBell: () => void
   setStatus: (status: string) => void
   sys: GatewayEventHandlerContext['system']['sys']
 }
@@ -590,7 +592,7 @@ interface ErrorEventSinks {
 function handleErrorEvent(
   payload: Extract<AnyGatewayEvent, { type: 'error' }>['payload'],
   versionedGenericError: boolean,
-  { panel, setStatus, sys }: ErrorEventSinks
+  { panel, ringAttentionBell, setStatus, sys }: ErrorEventSinks
 ): void {
   // Build/RPC failures are not authority to settle a versioned turn.
   if (versionedGenericError) {
@@ -604,6 +606,7 @@ function handleErrorEvent(
   turnController.recordError(message)
   writeHeldOutcomes(sys)
   flashPet('failed')
+  ringAttentionBell()
 
   turnController.pushActivity(message, 'error')
 
@@ -855,21 +858,27 @@ export function createGatewayEventHandler(ctx: GatewayEventHandlerContext): (ev:
 
   const { gw, rpc } = ctx.gateway
   const { STARTUP_RESUME_ID, newSession, recoverSidRef, resumeById, setCatalog } = ctx.session
-  const { bellOnComplete, bellOnPrompt, stdout, sys } = ctx.system
+  const { bellOnAttention, bellOnComplete, bellOnPrompt, stdout, sys } = ctx.system
 
-  // display.bell_on_prompt — BEL whenever a blocking prompt modal opens
-  // (same mechanism as bell_on_complete; works over SSH, triggers tmux bell-action).
-  const ringCompleteBell = () => {
-    if (bellOnComplete && stdout?.isTTY) {
+  // display.bell_on_attention overrides the legacy completion/prompt flags with an
+  // attention-only bell (clarify, errored turn, interrupted turn). See lib/bell.ts.
+  const ringBell = (signal: BellSignal) => {
+    if (stdout?.isTTY && shouldRingBell({ bellOnAttention, bellOnComplete, bellOnPrompt }, signal)) {
       stdout.write('\x07')
     }
   }
 
+  const ringCompleteBell = (outcome: 'complete' | 'error' | 'interrupted' = 'complete') => ringBell(outcome)
+
   const onVoiceError = (e: unknown) => sys(t('session.input.voiceError', rpcErrorMessage(e)))
 
-  const ringPromptBell = () => {
-    if (bellOnPrompt && stdout?.isTTY) {
-      stdout.write('\x07')
+  const ringPromptBell = (kind: 'clarify' | 'prompt' = 'prompt') => ringBell(kind)
+
+  // `error` events are turn ends too, but legacy bell_on_complete never rang on them;
+  // only attention-only mode adds the error ring here.
+  const ringAttentionBell = () => {
+    if (bellOnAttention) {
+      ringBell('error')
     }
   }
 
@@ -1976,7 +1985,12 @@ export function createGatewayEventHandler(ctx: GatewayEventHandlerContext): (ev:
           // Pet beat: celebrate a finished plan, otherwise a clean-finish wave.
           flashPet(isTodoDone(getTurnState().todos) ? 'jump' : 'wave')
 
-          ringCompleteBell()
+          ringCompleteBell(
+            payload.status === 'error' ? 'error' : payload.status === 'interrupted' ? 'interrupted' : 'complete'
+          )
+        } else if (bellOnAttention) {
+          // Local interrupt: legacy bell_on_complete stayed silent; attention mode rings.
+          ringCompleteBell('interrupted')
         }
 
         writeHeldOutcomes(sys)
@@ -2002,6 +2016,7 @@ export function createGatewayEventHandler(ctx: GatewayEventHandlerContext): (ev:
       case 'error':
         handleErrorEvent(ev.payload, genericError && current?.execution_generation !== undefined, {
           panel,
+          ringAttentionBell,
           setStatus,
           sys
         })

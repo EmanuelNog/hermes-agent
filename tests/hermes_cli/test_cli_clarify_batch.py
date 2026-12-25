@@ -381,11 +381,13 @@ class TestClarifyBellOnPrompt:
     """display.bell_on_prompt rings BEL when a clarify modal opens; off is silent."""
 
     @staticmethod
-    def _run_clarify(bell_on_prompt):
+    def _run_clarify(bell_on_prompt, **flags):
         import io
 
         cli = _make_cli_stub()
         cli.bell_on_prompt = bell_on_prompt
+        for key, value in flags.items():
+            setattr(cli, key, value)
         out = io.StringIO()
         with patch("cli.sys.stdout", out), patch(
             "approval.clarify_gateway.resolve_clarify_timeout", return_value=60
@@ -405,6 +407,9 @@ class TestClarifyBellOnPrompt:
     def test_bell_on_prompt_rings_and_off_is_silent(self):
         assert "\a" in self._run_clarify(True)
         assert "\a" not in self._run_clarify(False)
+
+    def test_bell_on_attention_rings_for_clarify_when_prompt_flag_is_off(self):
+        assert "\a" in self._run_clarify(False, bell_on_attention=True)
 
 
 

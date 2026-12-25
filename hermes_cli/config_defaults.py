@@ -828,6 +828,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "tui_agents_nudge": True,
         "bell_on_complete": False, "prompt_suggestions": True,  # next-prompt ghost text, one cached request
         "bell_on_prompt": False,   # bell when a blocking prompt opens (clarify/approval/sudo)
+        # Attention-only bell: rings ONLY for a clarify question or a turn that errors / is
+        # interrupted. Normal completions and other blocking prompts stay silent; overrides
+        # bell_on_complete and bell_on_prompt while enabled.
+        "bell_on_attention": False,
         "program_status": True, "program_resume": True,  # OSC 7501 status & OSC 7577 resume reports
         # Stream reasoning live before the response; otherwise thinking models show a bare spinner.
         "show_reasoning": True,

@@ -11,8 +11,8 @@ import {
   normalizeStatusBar,
   syncMcpReload
 } from '../app/useConfigSync.js'
-import { currentScrollSpeedBase, setScrollSpeedBase } from '../lib/wheelAccel.js'
 import { $programResumeEnabled } from '../lib/programResume.js'
+import { currentScrollSpeedBase, setScrollSpeedBase } from '../lib/wheelAccel.js'
 
 describe('applyDisplay', () => {
   beforeEach(() => {
@@ -48,6 +48,22 @@ describe('applyDisplay', () => {
     expect(s.showReasoning).toBe(true)
     expect(s.statusBar).toBe('off')
     expect(s.streaming).toBe(false)
+  })
+
+  it('fans display.bell_on_attention out to the attention-bell callback', () => {
+    const setBell = vi.fn()
+    const setBellOnAttention = vi.fn()
+
+    applyDisplay(
+      { config: { display: { bell_on_attention: true } } },
+      setBell,
+      undefined,
+      undefined,
+      true,
+      setBellOnAttention
+    )
+
+    expect(setBellOnAttention).toHaveBeenCalledWith(true)
   })
 
   it('hydrates the destructive slash confirmation policy from approvals', () => {

@@ -723,12 +723,22 @@ class CLIModalMixin:
                 print(t("cli.modal.persist_failed_proceeding"))
         return choice
 
-    def _ring_bell(self, prompt: bool = False, context: str = "", detail: str = "") -> None:
+    def _ring_bell(self, prompt: bool = False, context: str = "", detail: str = "",
+                   *, clarify: bool = False, outcome: str = "complete") -> None:
         """Terminal bell (\\a) gated by ``display.bell_on_prompt`` (``prompt=True``, blocking modals)
         or ``display.bell_on_complete`` (end of turn); works over SSH. The same flag also emits the
-        OSC 9 / Warp OSC 777 desktop notification; ``context`` is the short notification body."""
-        flag = "bell_on_prompt" if prompt else "bell_on_complete"
-        if not getattr(self, flag, False) or getattr(self, "_terminal_io_broken", False):
+        OSC 9 / Warp OSC 777 desktop notification; ``context`` is the short notification body.
+
+        ``display.bell_on_attention`` switches to an attention-only bell that overrides both
+        legacy flags: it rings only for a clarify question (``prompt=True, clarify=True``) or a
+        turn that ended in ``outcome`` ``"error"`` / ``"interrupted"``. Normal completions and
+        other blocking prompts stay silent.
+        """
+        if getattr(self, "bell_on_attention", False):
+            ring = (prompt and clarify) or (not prompt and outcome in ("error", "interrupted"))
+        else:
+            ring = getattr(self, "bell_on_prompt" if prompt else "bell_on_complete", False)
+        if not ring or getattr(self, "_terminal_io_broken", False):
             return
         from hermes_cli.cli_terminal_mixin import _run_on_app_loop, _write_terminal_sequence
         from hermes_cli.terminal_notify import notification_sequence, write_tty
@@ -1162,7 +1172,7 @@ class CLIModalMixin:
             self._clarify_deadline = None if timeout <= 0 else _time.monotonic() + timeout
         if not self._clarify_line.show(ticket, state, install):  # withdrawn at the handoff
             return {"answers": {}, "outcome": "cancelled"}
-        self._ring_bell(prompt=True, context=t("cli.clarify.bell_context"))
+        self._ring_bell(prompt=True, clarify=True, context=t("cli.clarify.bell_context"))
         self._paint_now()
 
         result = self._poll_modal_queue(response_queue, "_clarify_deadline")

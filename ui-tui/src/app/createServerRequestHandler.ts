@@ -11,7 +11,7 @@ import { getUiState } from './uiStore.js'
 export interface ServerRequestHandlerContext {
   /** The session this view shows (default: the UI store's); a live request for another session waits for its activation. */
   focusedSessionId?: () => null | string
-  ringPromptBell: () => void
+  ringPromptBell: (kind?: 'clarify' | 'prompt') => void
   setStatus: (status: string) => void
 }
 
@@ -43,12 +43,12 @@ const strList = (v: unknown): null | string[] =>
 export function createServerRequestHandler(ctx: ServerRequestHandlerContext): (request: ServerRequest) => boolean {
   const { focusedSessionId = () => getUiState().sid, ringPromptBell, setStatus } = ctx
 
-  const open = (request: ServerRequest, status: string) => {
+  const open = (request: ServerRequest, status: string, kind: 'clarify' | 'prompt') => {
     rememberServerRequest(request)
     setStatus(status)
 
     if (!request.replayed) {
-      ringPromptBell()
+      ringPromptBell(kind)
     }
   }
 
@@ -100,7 +100,7 @@ export function createServerRequestHandler(ctx: ServerRequestHandlerContext): (r
             : {}
 
         patchOverlayState({ clarify: { answers, questions, requestId: request.id } })
-        open(request, t('session.status.waitingForInput'))
+        open(request, t('session.status.waitingForInput'), 'clarify')
 
         return true
       }
@@ -120,20 +120,20 @@ export function createServerRequestHandler(ctx: ServerRequestHandlerContext): (r
             why: str(p.why) || undefined
           }
         })
-        open(request, t('session.status.approvalNeeded'))
+        open(request, t('session.status.approvalNeeded'), 'prompt')
 
         return true
       }
 
       case 'sudo':
         patchOverlayState({ sudo: { requestId: request.id } })
-        open(request, t('session.status.sudoPasswordNeeded'))
+        open(request, t('session.status.sudoPasswordNeeded'), 'prompt')
 
         return true
 
       case 'secret':
         patchOverlayState({ secret: { envVar: str(p.env_var), prompt: str(p.prompt), requestId: request.id } })
-        open(request, t('session.status.secretInputNeeded'))
+        open(request, t('session.status.secretInputNeeded'), 'prompt')
 
         return true
 
@@ -141,14 +141,14 @@ export function createServerRequestHandler(ctx: ServerRequestHandlerContext): (r
         patchOverlayState({
           vaultUnlock: { backend: str(p.backend), displayName: str(p.display_name), requestId: request.id }
         })
-        open(request, t('session.status.unlockVault', str(p.display_name)))
+        open(request, t('session.status.unlockVault', str(p.display_name)), 'prompt')
 
         return true
       case 'vault.save_login': {
         const site = str(p.site) || str(p.origin)
 
         patchOverlayState({ vaultSaveLogin: { origin: str(p.origin), requestId: request.id, site } })
-        open(request, t('session.status.saveLogin', site))
+        open(request, t('session.status.saveLogin', site), 'prompt')
 
         return true
       }
@@ -157,7 +157,7 @@ export function createServerRequestHandler(ctx: ServerRequestHandlerContext): (r
         const site = str(p.site)
 
         patchOverlayState({ vaultCode: { hint: str(p.hint), requestId: request.id, site } })
-        open(request, t('session.status.verificationCode', site))
+        open(request, t('session.status.verificationCode', site), 'prompt')
 
         return true
       }

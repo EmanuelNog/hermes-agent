@@ -74,7 +74,8 @@ def _show_display_section(config: dict[str, Any]) -> None:
     print(f"  Reasoning:    {on_off(display.get('show_reasoning', True))}")
     print(
         f"  Bell:         complete={on_off(display.get('bell_on_complete', False))}, "
-        f"prompt={on_off(display.get('bell_on_prompt', False))}")
+        f"prompt={on_off(display.get('bell_on_prompt', False))}, "
+        f"attention={on_off(display.get('bell_on_attention', False))}")
     ump = display.get('user_message_preview', {})
     ump = ump if isinstance(ump, dict) else {}
     print(f"  User preview: first {ump.get('first_lines', 2)} line(s), last {ump.get('last_lines', 2)} line(s)")

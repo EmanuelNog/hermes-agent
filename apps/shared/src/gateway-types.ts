@@ -152,6 +152,7 @@ export type {
 
 export interface ConfigDisplayConfig {
   battery?: boolean
+  bell_on_attention?: boolean
   bell_on_complete?: boolean
   bell_on_prompt?: boolean
   /** OSC 7577 Program Resume reports (default on). */

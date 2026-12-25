@@ -2140,6 +2140,14 @@ display:
   #   false: Silent (default)
   bell_on_prompt: false
 
+  # Attention-only bell: ring ONLY when Hermes asks a clarification question,
+  # or a turn errors or is interrupted. Normal turn completions and other
+  # blocking prompts (approval/sudo/secret) stay silent. Overrides
+  # bell_on_complete and bell_on_prompt while true. Same BEL/OSC 9 mechanism.
+  #   true:  Clarify, errored turns and interrupted turns only
+  #   false: Legacy bell_on_complete / bell_on_prompt behavior (default)
+  bell_on_attention: false
+
   # Report OSC 7577 Program Resume commands to supporting terminals (when
   # OSC7577_TOKEN is set in the pane environment) so terminal/server restarts
   # can restore the active Hermes session automatically.

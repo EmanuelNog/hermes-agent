@@ -577,6 +577,7 @@ export interface GatewayEventHandlerContext {
     submitRef: MutableRefObject<(value: string) => void>
   }
   system: {
+    bellOnAttention?: boolean
     bellOnComplete: boolean
     bellOnPrompt?: boolean
     stdout?: NodeJS.WriteStream

@@ -29,6 +29,17 @@ from hermes_cli.cli_abandoned_turn import (
 from hermes_cli.cli_agent_setup_mixin import _retire_agent
 
 
+def _turn_bell_outcome(result):
+    """Notification outcome for a finished turn: ``interrupted``/``error``/``complete``."""
+    if not result:
+        return "complete"
+    if result.get("interrupted"):
+        return "interrupted"
+    if result.get("failed") or result.get("partial") or result.get("error"):
+        return "error"
+    return "complete"
+
+
 def _program_outcome(result):
     """OSC 7501 (state, msg) for a finished turn. No result = the monitor gave up on a still-running
     agent, so claim no outcome (None reads as idle); a cancelled turn is idle per the spec. A failure
@@ -818,7 +829,8 @@ class CLIChatTurnMixin:
 
         self._program_turn_outcome = _program_outcome(turn.result)
         self._sync_program_status()
-        self._ring_bell(context=t("cli.modal.bell_turn_complete"))  # propagates over SSH
+        self._ring_bell(context=t("cli.modal.bell_turn_complete"),
+                        outcome=_turn_bell_outcome(turn.result))  # propagates over SSH
         if turn.result and not turn.result.get("completed") and not turn.result.get("interrupted"):
             _api_calls = turn.result.get("api_calls", 0)
             _max_iter = getattr(self.agent, "max_iterations", 500)

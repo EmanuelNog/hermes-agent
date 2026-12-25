@@ -76,7 +76,7 @@ export function settleSharedPrompt(ev: AnyGatewayEvent): boolean {
 export function openCanonicalClarify(
   ev: GatewayEventOf<'clarify.request'>,
   setStatus: (status: string) => void,
-  ringPromptBell: () => void
+  ringPromptBell: (kind?: 'clarify' | 'prompt') => void
 ): void {
   const shared = ev.payload
 
@@ -125,13 +125,13 @@ export function openCanonicalClarify(
     clarify: { answers: shared.answers ?? {}, questions, requestId: shared.prompt_id, sharedControl }
   })
   setStatus('waiting for input…')
-  ringPromptBell()
+  ringPromptBell('clarify')
 }
 
 export function openCanonicalApproval(
   ev: GatewayEventOf<'approval.request'>,
   setStatus: (status: string) => void,
-  ringPromptBell: () => void
+  ringPromptBell: (kind?: 'clarify' | 'prompt') => void
 ): void {
   const shared = ev.payload
 
@@ -161,5 +161,5 @@ export function openCanonicalApproval(
     }
   })
   setStatus('approval needed')
-  ringPromptBell()
+  ringPromptBell('prompt')
 }

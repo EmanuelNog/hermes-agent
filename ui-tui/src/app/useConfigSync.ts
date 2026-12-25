@@ -298,7 +298,8 @@ export async function hydrateFullConfig(
   setBell: (v: boolean) => void,
   setVoiceRecordKey?: (v: ParsedVoiceRecordKey) => void,
   setBellOnPrompt?: (v: boolean) => void,
-  scope?: { sid: string; isCurrent: () => boolean }
+  scope?: { sid: string; isCurrent: () => boolean },
+  setBellOnAttention?: (v: boolean) => void
 ): Promise<ConfigFullResponse | null> {
   const params = scope ? { session_id: scope.sid } : {}
 
@@ -311,7 +312,7 @@ export async function hydrateFullConfig(
     return null
   }
 
-  applyDisplay(cfg, setBell, setVoiceRecordKey, setBellOnPrompt, !gw.isCanonical)
+  applyDisplay(cfg, setBell, setVoiceRecordKey, setBellOnPrompt, !gw.isCanonical, setBellOnAttention)
 
   if (gw.isCanonical && BUSY_MODES.has(busy?.value)) {
     patchUiState({ busyInputMode: busy!.value })
@@ -331,7 +332,8 @@ export const applyDisplay = (
   setBell: (v: boolean) => void,
   setVoiceRecordKey?: (v: ParsedVoiceRecordKey) => void,
   setBellOnPrompt?: (v: boolean) => void,
-  applyBusy = true
+  applyBusy = true,
+  setBellOnAttention?: (v: boolean) => void
 ) => {
   const d = cfg?.config?.display ?? {}
   const approvals = cfg?.config?.approvals
@@ -339,6 +341,8 @@ export const applyDisplay = (
   setBell(!!d.bell_on_complete)
 
   setBellOnPrompt?.(!!d.bell_on_prompt)
+
+  setBellOnAttention?.(!!d.bell_on_attention)
 
   // A failed read (cfg null) keeps the last known setting.
   if (cfg?.config) {
@@ -411,6 +415,7 @@ export const hydrateVoiceMode = async (
 
 export function useConfigSync({
   gw,
+  setBellOnAttention,
   setBellOnComplete,
   setBellOnPrompt,
   setVoiceEnabled,
@@ -443,12 +448,12 @@ export function useConfigSync({
       // mcp_rev) look like an MCP change and fire a needless reload.mcp.
       mcpRevRef.current.accepted = String(r?.mcp_rev ?? '')
     })
-    void hydrateFullConfig(gw, setBellOnComplete, setVoiceRecordKey, setBellOnPrompt, scope)
+    void hydrateFullConfig(gw, setBellOnComplete, setVoiceRecordKey, setBellOnPrompt, scope, setBellOnAttention)
 
     return () => {
       active = false
     }
-  }, [gw, setBellOnComplete, setBellOnPrompt, setVoiceEnabled, setVoiceRecordKey, sid])
+  }, [gw, setBellOnAttention, setBellOnComplete, setBellOnPrompt, setVoiceEnabled, setVoiceRecordKey, sid])
 
   useEffect(() => {
     if (!sid) {
@@ -499,7 +504,7 @@ export function useConfigSync({
           )
         }
 
-        void hydrateFullConfig(gw, setBellOnComplete, setVoiceRecordKey, setBellOnPrompt, scope)
+        void hydrateFullConfig(gw, setBellOnComplete, setVoiceRecordKey, setBellOnPrompt, scope, setBellOnAttention)
       })
     }, MTIME_POLL_MS)
 
@@ -507,11 +512,12 @@ export function useConfigSync({
       active = false
       clearInterval(id)
     }
-  }, [gw, setBellOnComplete, setBellOnPrompt, setVoiceRecordKey, sid])
+  }, [gw, setBellOnAttention, setBellOnComplete, setBellOnPrompt, setVoiceRecordKey, sid])
 }
 
 export interface UseConfigSyncOptions {
   gw: GatewayClient
+  setBellOnAttention?: (v: boolean) => void
   setBellOnComplete: (v: boolean) => void
   setBellOnPrompt?: (v: boolean) => void
   setVoiceEnabled: (v: boolean) => void

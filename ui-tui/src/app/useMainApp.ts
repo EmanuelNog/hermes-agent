@@ -36,6 +36,7 @@ import { useGitBranch } from '../hooks/useGitBranch.js'
 import { pruneVirtualHeightCache, useVirtualHistory } from '../hooks/useVirtualHistory.js'
 import { t } from '../i18n/runtime.js'
 import { useT } from '../i18n/useT.js'
+import { shouldRingBell } from '../lib/bell.js'
 import { composerPromptWidth } from '../lib/inputMetrics.js'
 import { appendTranscriptMessage, capTranscriptHistory } from '../lib/messages.js'
 import { DEFAULT_VOICE_RECORD_KEY, isMac, type ParsedVoiceRecordKey } from '../lib/platform.js'
@@ -354,6 +355,7 @@ export function useMainApp(gw: GatewayClient) {
   const goodVibesTick = useStore($goodVibesTick)
   const [bellOnComplete, setBellOnComplete] = useState(false)
   const [bellOnPrompt, setBellOnPrompt] = useState(false)
+  const [bellOnAttention, setBellOnAttention] = useState(false)
 
   const ui = useStore($uiState)
   const overlay = useStore($overlayState)
@@ -725,7 +727,7 @@ export function useMainApp(gw: GatewayClient) {
     }
   }, [ui.busy, turnStartedAt])
 
-  useConfigSync({ gw, setBellOnComplete, setBellOnPrompt, setVoiceEnabled, setVoiceRecordKey, sid: ui.sid })
+  useConfigSync({ gw, setBellOnAttention, setBellOnComplete, setBellOnPrompt, setVoiceEnabled, setVoiceRecordKey, sid: ui.sid })
   useBatteryPoll(gw)
 
   useEffect(() => {
@@ -1050,7 +1052,7 @@ export function useMainApp(gw: GatewayClient) {
           setCatalog: setSlashCatalog
         },
         submission: { submitLiteralRef, submitRef },
-        system: { bellOnComplete, bellOnPrompt, stdout, sys },
+        system: { bellOnAttention, bellOnComplete, bellOnPrompt, stdout, sys },
         transcript: { appendMessage, panel, setHistoryItems },
         voice: {
           setProcessing: setVoiceProcessing,
@@ -1061,6 +1063,7 @@ export function useMainApp(gw: GatewayClient) {
       }),
     [
       appendMessage,
+      bellOnAttention,
       bellOnComplete,
       bellOnPrompt,
       composerActions.enqueue,
@@ -1085,14 +1088,14 @@ export function useMainApp(gw: GatewayClient) {
   const onServerRequest = useMemo(
     () =>
       createServerRequestHandler({
-        ringPromptBell: () => {
-          if (bellOnPrompt && stdout?.isTTY) {
+        ringPromptBell: (kind = 'prompt') => {
+          if (stdout?.isTTY && shouldRingBell({ bellOnAttention, bellOnComplete, bellOnPrompt }, kind)) {
             stdout.write('\x07')
           }
         },
         setStatus: status => patchUiState({ status })
       }),
-    [bellOnPrompt, stdout]
+    [bellOnAttention, bellOnComplete, bellOnPrompt, stdout]
   )
 
   onServerRequestRef.current = onServerRequest
