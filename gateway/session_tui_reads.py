@@ -119,8 +119,16 @@ def _context(authority, ref, live, policy, agent, arg) -> str:
         row = store.sessions.get(tip) if agent is None else None
         replay = _idle_context(authority, live, row)[1] if row is not None else None
         payload = _stored_payload(store, tip, replay=replay)
+    miss_line = ''
+    if agent is None:
+        # A held prompt-cache miss ledger for this tip shows even agentless (upstream held-miss line).
+        from agent.prompt_cache_lifecycle.miss import render_miss_line
+        from gateway.session_usage import held_cache_miss
+        if (held := held_cache_miss(authority, ref, tip)) is not None:
+            miss_line = render_miss_line(held) or ''
+            payload = {**payload, 'prompt_cache_miss': held}
     if not payload.get('categories'):
-        return t('cli.shared.no_active_agent')
+        return '\n'.join([t('cli.shared.no_active_agent'), *([miss_line] if miss_line else [])])
     model = (payload.get('model') or (getattr(agent, 'model', '') if agent is not None else '')
              or policy.current_model(authority) or '?')
     file_lines = render_context_file_lines(sources)
@@ -206,8 +214,15 @@ async def context_breakdown(connection, ref, params) -> dict:
                     payload = live_context_breakdown(agent, conversation, replay=replay)
                     payload['context_files'] = context_file_sources_for_agent(agent)
                 live.context_breakdown = (key, payload)
-            # A window edit alone doesn't change the categories. Apply it even on a cache hit.
-            return {**payload, **_idle_gauge(payload, window)} if agent is None else dict(payload)
+            if agent is not None:
+                return dict(payload)
+            # A window edit alone doesn't change the categories, and a worker publishes its miss ledger without
+            # moving the transcript: apply both on every read, never inside the cached categories.
+            result = {**payload, **_idle_gauge(payload, window)}
+            from gateway.session_usage import held_cache_miss
+            if (miss := held_cache_miss(authority, ref, tip)) is not None:
+                result['prompt_cache_miss'] = miss
+            return result
 
     return await asyncio.to_thread(build)
 
