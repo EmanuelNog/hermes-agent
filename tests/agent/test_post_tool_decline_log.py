@@ -11,7 +11,8 @@ from __future__ import annotations
 import logging
 from types import SimpleNamespace
 
-from agent.turn_preflight import compress_after_tool_results
+from agent.compaction.turn_compaction_guard import TurnCompactionGuard
+from agent.compaction.turn_preflight import compress_after_tool_results
 
 THRESHOLD = 1_000
 ABOVE = 5_000
@@ -55,6 +56,7 @@ def _gate(agent: SimpleNamespace, messages: list[dict]) -> None:
         active_system_prompt="sys", conversation_history=None, compression_attempts=0,
         max_compression_attempts=3, effective_task_id="task", final_response=None,
         turn_exit_reason=None, current_turn_user_idx=len(messages) - 1,
+        turn_compaction_guard=TurnCompactionGuard(),
     )
 
 
