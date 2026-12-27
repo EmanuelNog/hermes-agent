@@ -261,7 +261,7 @@ def _live_context_breakdown(session: dict, arg: str) -> tuple[Optional[dict], li
         # prompt build inside would key its workspace pin on the backend's cwd.
         tokens = _set_session_context(session["session_key"], cwd=_session_cwd(session))
         try:
-            from agent.context_breakdown import (
+            from agent.compaction.context_breakdown import (
                 compute_context_details,
                 compute_session_context_breakdown,
                 render_context_breakdown_lines)
@@ -291,7 +291,6 @@ def _live_context_file_lines(session: dict) -> list[str]:
         return []
     finally:
         _clear_session_context(tokens)
-
 
 def _format_live_context_output(sid: str, session: dict, arg: str) -> str:
     """The classic CLI's ``/context`` body (``cli_info_mixin._show_context_breakdown``): the

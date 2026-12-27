@@ -999,7 +999,6 @@ def _detach_fork_compression(review_agent: Any) -> None:
                 "(fail-closed, issue #93057 / #38727)",
                 exc_info=True,
             )
-    review_agent.compression_in_place = True
     review_agent.compression_enabled = detached
     # Tag the fork for the automatic compression gates: a fork replays the parent's snapshot
     # and its transcript dies with the run, so only not *fitting* the window justifies a pass

@@ -68,7 +68,7 @@ def test_context_local_session_with_live_agent(monkeypatch):
     monkeypatch.setattr(server, "_session_uses_compute_host", lambda *a, **k: False)
     monkeypatch.setattr(server, "_session_db", _no_db)
 
-    with patch("agent.context_breakdown.compute_session_context_breakdown", return_value=_payload()):
+    with patch("agent.compaction.context_breakdown.compute_session_context_breakdown", return_value=_payload()):
         out = server._live_slash_command_output("sid-1", _live_session(object()), "context", "")
 
     assert out is not None, "/context fell through to the CLI worker for a local session"
@@ -130,7 +130,7 @@ def test_context_breakdown_engine_used_with_live_agent(monkeypatch):
         "estimated_total": 90000,
         "model": "test-model",
     }
-    with patch("agent.context_breakdown.compute_session_context_breakdown", return_value=payload):
+    with patch("agent.compaction.context_breakdown.compute_session_context_breakdown", return_value=payload):
         out = server._live_slash_command_output("sid-1", _live_session(object()), "context", "")
 
     assert out is not None
@@ -168,7 +168,7 @@ def test_in_process_context_body_equals_the_classic_cli(monkeypatch):
     monkeypatch.setattr("agent.context_file_sources.context_file_sources_for_agent",
                         lambda a: [{"label": "AGENTS.md", "status": "loaded", "est_tokens": 812}])
     agent = object()
-    with patch("agent.context_breakdown.compute_session_context_breakdown", return_value=_payload()):
+    with patch("agent.compaction.context_breakdown.compute_session_context_breakdown", return_value=_payload()):
         out = server._live_slash_command_output("sid-1", _live_session(agent), "context", "")
         expected = _classic_cli_body(agent, "test-model")
     assert out is not None
@@ -193,8 +193,8 @@ def test_context_all_arg_reaches_details(monkeypatch):
     }
     details = {"skills": [], "toolsets": []}
     with (
-        patch("agent.context_breakdown.compute_session_context_breakdown", return_value=payload) as m_breakdown,
-        patch("agent.context_breakdown.compute_context_details", return_value=details) as m_details,
+        patch("agent.compaction.context_breakdown.compute_session_context_breakdown", return_value=payload) as m_breakdown,
+        patch("agent.compaction.context_breakdown.compute_context_details", return_value=details) as m_details,
     ):
         out = server._live_slash_command_output("sid-1", _live_session(object()), "context", "all")
 

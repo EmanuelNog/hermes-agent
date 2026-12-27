@@ -97,7 +97,7 @@ def _context(authority, ref, live, policy, agent, arg) -> str:
     history; a session with no resident agent falls back to what it froze (``_stored_payload``, the
     figures ``session.context_breakdown`` serves agentless) and, failing that, the CLI's own
     "no active agent" line."""
-    from agent.context_breakdown import (
+    from agent.compaction.context_breakdown import (
         compute_context_details, compute_session_context_breakdown, render_context_breakdown_lines)
     from agent.context_file_sources import context_file_sources_for_agent, render_context_file_lines
     from agent.i18n import t
@@ -188,7 +188,7 @@ async def context_breakdown(connection, ref, params) -> dict:
     from gateway.session_commands import _session_workspace
 
     def build():
-        from agent.context_breakdown import live_context_breakdown
+        from agent.compaction.context_breakdown import live_context_breakdown
         from agent.context_file_sources import context_file_sources_for_agent
         store = authority_persistence(authority)
         with owner_scope(authority), _session_workspace(authority.runner, live.source):
@@ -231,10 +231,10 @@ def _stored_breakdown(row, conversation, usage, *, tip, store, replay: NativeRep
     """``stored_context_breakdown`` over the session row's frozen system prompt and tools[] pin (*row*, a
     ``SessionRecord`` or None), beside its stored usage and saved prompt-cache clock. Tools are measured as
     the next agent restores them (``pinned_tool_defs``); a pin hash whose row was swept reads as no pin."""
-    from agent.context_breakdown import stored_context_breakdown
+    from agent.compaction.context_breakdown import stored_context_breakdown
     from agent.prompt_cache_clock import current_generation, stored_cache_window
     from agent.tool_snapshot import pinned_tool_defs
-    from agent.usage_anchor import anchored_reading
+    from agent.compaction.context_accounting import anchored_reading
     from persistence.workers.vocabulary import USAGE_ANCHOR_MODEL_CONFIG_KEY
     breakdown = {'categories': [], 'estimated_total': 0}
     # No prompt until an agent first built one: nothing to measure yet, the contract's pre-build shape.
@@ -324,7 +324,7 @@ def _idle_replay(authority, policy, config, model, row, launch_url) -> NativeRep
 
 def _policy_replay(authority, policy, route, config=None) -> NativeReplayRoute | None:
     """As on a local turn, refresh compression even when the session froze the model."""
-    from agent.context_breakdown import breakdown_replay_route
+    from agent.compaction.context_breakdown import breakdown_replay_route
     from agent.compaction.native_compaction import apply_live_compaction_settings
     from gateway.session_policy import profile_config
     if policy is not None and policy.source in ('cli', 'tui', 'gui') and not policy.ignore_user_config:

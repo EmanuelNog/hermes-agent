@@ -202,3 +202,12 @@ transcript" (Desktop shows it in the toast body). Single-line posts are unchange
 
 **Rejected:** making the plugin detect the surface and post twice; `detail` is the notification
 contract's existing full-text channel for every local viewer.
+
+## 2026-12-27 — Micro-compaction spend patch retired with micro-compaction
+
+Upstream retired micro-compaction (`4d3abd9fac`, `compression.micro_compact` ignored with a warning),
+so the fork's out-of-turn accounting patch on `agent/compaction/micro_compaction.py` (a micro pass
+crediting its spend to the session it compacted) has nothing left to wrap and the module is gone.
+The module move also turned `turn_context_compaction.py` / `turn_preflight.py` into generated shims
+over `agent/compaction/turn/`; the role-label-guard and review-fork/deferred-compaction patches were
+re-inserted in the moved modules at their new paths, not in the shims.
