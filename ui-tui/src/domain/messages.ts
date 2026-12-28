@@ -1,6 +1,7 @@
 import type { SessionInfo } from '@hermes/shared/gateway-types'
 
 import { storedClarifyRows } from '../app/clarifyTranscript.js'
+import { getUiState } from '../app/uiStore.js'
 import { LONG_MSG } from '../config/limits.js'
 import { t } from '../i18n/runtime.js'
 import { labelMediaNotes } from '../lib/imageNotes.js'
@@ -110,6 +111,12 @@ export const toTranscriptMessages = (rows: unknown): Msg[] => {
     // Display-only timeline events: render as dim ◈ markers instead of
     // opaque user messages. Hidden compaction handoffs are skipped entirely.
     if (display_kind === 'hidden') {
+      continue
+    }
+
+    // TUI-only opt-out: keep the completion event in the model's history but do not paint its
+    // timeline marker (`display.tui_async_delegation_notices: false`).
+    if (display_kind === 'async_delegation_complete' && !getUiState().showAsyncDelegationNotices) {
       continue
     }
 

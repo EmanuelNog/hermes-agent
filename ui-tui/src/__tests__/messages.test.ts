@@ -5,6 +5,7 @@ import { stripAnsi } from '@hermes/shared/ansi'
 import React from 'react'
 import { describe, expect, it } from 'vitest'
 
+import { patchUiState } from '../app/uiStore.js'
 import { fmtMsgTimestamp, MessageLine } from '../components/messageLine.js'
 import { MAX_HISTORY } from '../config/limits.js'
 import { toTranscriptMessages } from '../domain/messages.js'
@@ -96,6 +97,21 @@ describe('toTranscriptMessages', () => {
     expect(result[0]?.kind).toBe('event')
     expect(result[0]?.text).toBeTruthy()
     expect(result[0]?.text).not.toBe('event')
+  })
+
+  it('hides async_delegation_complete rows when TUI async delegation notices are off', () => {
+    const rows = [
+      { role: 'user', text: 'do work' },
+      { role: 'user', text: '[ASYNC DELEGATION BATCH COMPLETE — deleg_test]', display_kind: 'async_delegation_complete' },
+      { role: 'assistant', text: 'done' }
+    ]
+
+    try {
+      patchUiState({ showAsyncDelegationNotices: false })
+      expect(toTranscriptMessages(rows).map(msg => msg.text)).toEqual(['do work', 'done'])
+    } finally {
+      patchUiState({ showAsyncDelegationNotices: true })
+    }
   })
 
   it("shows a plugin card as a system line with the card's own text, not the model's line", () => {

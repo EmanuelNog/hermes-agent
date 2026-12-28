@@ -32,6 +32,7 @@ const buildUiState = (): UiState => ({
   pasteCollapseChars: DEFAULT_PASTE_COLLAPSE_CHARS,
   sections: {},
   sessionTitle: '',
+  showAsyncDelegationNotices: true,
   showReasoning: false,
   sid: null,
   status: t('status.summoning'),

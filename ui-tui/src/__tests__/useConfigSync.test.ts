@@ -32,6 +32,7 @@ describe('applyDisplay', () => {
             inline_diffs: false,
             show_reasoning: true,
             streaming: false,
+            tui_async_delegation_notices: false,
             tui_compact: true,
             tui_statusbar: false
           }
@@ -45,6 +46,7 @@ describe('applyDisplay', () => {
     expect(s.compact).toBe(true)
     expect(s.detailsMode).toBe('expanded')
     expect(s.inlineDiffs).toBe(false)
+    expect(s.showAsyncDelegationNotices).toBe(false)
     expect(s.showReasoning).toBe(true)
     expect(s.statusBar).toBe('off')
     expect(s.streaming).toBe(false)

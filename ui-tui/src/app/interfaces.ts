@@ -374,6 +374,7 @@ export interface UiState {
 
   sections: SectionVisibility
   sessionTitle: string
+  showAsyncDelegationNotices: boolean
   showReasoning: boolean
   indicatorStyle: IndicatorStyle
   sid: null | string

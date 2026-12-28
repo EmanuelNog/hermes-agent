@@ -184,6 +184,11 @@ export interface ConfigDisplayConfig {
    *  honors on its user/assistant labels (#41531). */
   timestamps?: boolean
   /**
+   * Show timeline markers for completed background delegations in the TUI (`false` hides the
+   * marker; the model still receives the result). Default true.
+   */
+  tui_async_delegation_notices?: boolean
+  /**
    * Nudge the user toward the /agents spawn-tree dashboard the first time a
    * turn starts delegating, via a one-time transient activity hint.  Opens
    * nothing — just advertises the command.  Default true.

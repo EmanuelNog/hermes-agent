@@ -827,6 +827,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
         # failures append an output tail) | "all" (running updates + final raw output) | "result"
         # (final raw only) | "error" (raw only on non-zero exit) | "off".
         "background_process_notifications": "concise",
+        # TUI transcript markers for completed background delegations ("Subagent Task Completed: …").
+        # False hides those timeline rows in the TUI only; the result still reaches the model and
+        # other surfaces. Set via `hermes config set display.tui_async_delegation_notices false`.
+        "tui_async_delegation_notices": True,
         "streaming": False,
         "timestamps": False,      # message timestamps (CLI labels, TUI rows, desktop transcript)
         "timestamp_format": "%H:%M",  # strftime format, e.g. "%b-%d %H:%M"

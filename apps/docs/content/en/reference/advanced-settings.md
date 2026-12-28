@@ -88,6 +88,7 @@ The second command changes the number of saved output files per job. Use `hermes
 | `display.resume_max_user_chars` | `300` | Character limit per user message in the recap. |
 | `display.resume_skip_tool_only` | `true` | Omit tool-only exchanges from the recap, not the saved history. |
 | `display.tui_agents_nudge` | `true` | Show a one-time hint about watching delegated work with `/agents`. |
+| `display.tui_async_delegation_notices` | `true` | Show timeline markers for completed background delegations in the TUI. `false` hides only the marker; results still reach the model and other surfaces. |
 | `display.tui_auto_resume_recent` | `false` | Resume a recent conversation automatically on TUI startup. |
 | `display.tui_native` | `false` | Use native terminal scrollback without mouse tracking in the TUI. Try `hermes --native` for one launch. |
 | `display.turn_completion_explainer` | `true` | Explain why a turn ended without a normal text reply. |
