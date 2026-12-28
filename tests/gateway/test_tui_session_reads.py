@@ -113,7 +113,7 @@ async def test_tui_context_without_an_agent_answers_the_classic_cli_line(owner):
 
 @pytest.mark.asyncio
 async def test_tui_context_with_a_live_agent_draws_the_classic_cli_grid_and_table(owner, monkeypatch):
-    from agent.compaction import context_breakdown
+    from agent.compaction.ui import display as context_breakdown
     from agent.i18n import t
     sid = (await owner.call('session.create', request_id='t', source='tui', cwd=str(owner.workdir)))['session_id']
     agent = SimpleNamespace(model='fake-model', provider='custom')
@@ -134,7 +134,7 @@ async def test_tui_context_is_byte_for_byte_the_classic_cli_body(owner, monkeypa
     counts instead of the CLI's grid/table/context files). Both surfaces must now render the same body
     from the same breakdown payload."""
     from agent import context_file_sources
-    from agent.compaction import context_breakdown
+    from agent.compaction.ui import display as context_breakdown
     sid = (await owner.call('session.create', request_id='t', source='tui', cwd=str(owner.workdir)))['session_id']
     agent = SimpleNamespace(model='fake-model', provider='custom')
     owner.authority.runner._cached_agent_for = lambda route: agent
@@ -279,7 +279,7 @@ async def test_context_breakdown_verb_serves_the_owner_agents_categories(owner, 
     empty = await owner.call('session.context_breakdown', session_id=sid)
     assert empty['categories'] == [] and empty['estimated_total'] == 0
     from agent import context_file_sources
-    from agent.compaction import context_breakdown
+    from agent.compaction.ui import display as context_breakdown
     agent = SimpleNamespace(model='fake-model', provider='custom')
     owner.authority.runner._cached_agent_for = lambda route: agent
     monkeypatch.setattr(context_breakdown, 'live_context_breakdown', lambda a, m, *, replay: {
@@ -299,7 +299,7 @@ async def test_context_breakdown_is_reused_until_the_transcript_moves(owner, mon
     recomputes once a row lands."""
     sid = (await owner.call('session.create', request_id='r', source='cli', cwd=str(owner.workdir)))['session_id']
     from agent import context_file_sources
-    from agent.compaction import context_breakdown
+    from agent.compaction.ui import display as context_breakdown
     agent = SimpleNamespace(model='fake-model', provider='custom')
     owner.authority.runner._cached_agent_for = lambda route: agent
     computed = []
@@ -331,7 +331,7 @@ async def test_context_breakdown_follows_an_in_place_row_rewrite(owner, monkeypa
     A breakdown cached before the rewrite must not keep the old size (probe by @dokterdok)."""
     sid = (await owner.call('session.create', request_id='r', source='cli', cwd=str(owner.workdir)))['session_id']
     from agent import context_file_sources
-    from agent.compaction import context_breakdown
+    from agent.compaction.ui import display as context_breakdown
     agent = SimpleNamespace(model='fake-model', provider='custom')
     owner.authority.runner._cached_agent_for = lambda route: agent
 

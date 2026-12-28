@@ -261,7 +261,7 @@ def _live_context_breakdown(session: dict, arg: str) -> tuple[Optional[dict], li
         # prompt build inside would key its workspace pin on the backend's cwd.
         tokens = _set_session_context(session["session_key"], cwd=_session_cwd(session))
         try:
-            from agent.compaction.context_breakdown import (
+            from agent.compaction.ui.display import (
                 compute_context_details,
                 compute_session_context_breakdown,
                 render_context_breakdown_lines)
@@ -476,9 +476,9 @@ def _compress_live_with_feedback(sid: str, session: dict, agent, arg: str, *, sn
     ``here [N]`` / ``--keep N``). CompressionLockHeld is a clean no-op (skip note returned);
     other errors propagate to the caller, which finalizes the context-engine notification."""
     from agent.conversation_compression import finalize_context_engine_compression_notification
-    from agent.compaction.conversation_compression_manual import (
+    from agent.compaction.modes.manual import (
         AGGRESSIVE_UNSUPPORTED, compress_now, parse_compress_args, render_compress_result)
-    from agent.compaction.manual_compression_feedback import describe_compression_lock_skip, summarize_manual_compression
+    from agent.compaction.ui.display import describe_compression_lock_skip, summarize_manual_compression
     from agent.model_metadata import estimate_request_tokens_rough
     request = parse_compress_args(arg)
     if request.aggressive:
