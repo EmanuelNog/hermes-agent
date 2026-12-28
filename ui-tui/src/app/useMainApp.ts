@@ -29,6 +29,7 @@ import { WHEEL_SCROLL_STEP } from '../config/limits.js'
 import { RESIZE_COALESCE_MS } from '../config/timing.js'
 import { hasLeadGap, prevRenderedMsg } from '../domain/blockLayout.js'
 import { SECTION_NAMES, sectionMode } from '../domain/details.js'
+import { visibleTranscriptMessages } from '../domain/messages.js'
 import { hasPasteChip } from '../domain/pasteExpand.js'
 import { composeTabTitle, fmtProjectCwdBranch, shortCwd } from '../domain/paths.js'
 import { type GatewayClient } from '../gatewayClient.js'
@@ -358,6 +359,10 @@ export function useMainApp(gw: GatewayClient) {
   const [bellOnAttention, setBellOnAttention] = useState(false)
 
   const ui = useStore($uiState)
+  const visibleHistoryItems = useMemo(
+    () => visibleTranscriptMessages(historyItems, ui.showAsyncDelegationNotices),
+    [historyItems, ui.showAsyncDelegationNotices]
+  )
   const overlay = useStore($overlayState)
   const i18n = useT()
 
@@ -461,7 +466,7 @@ export function useMainApp(gw: GatewayClient) {
   })
 
   const { actions: composerActions, refs: composerRefs, state: composerState } = composer
-  const empty = !historyItems.some(msg => msg.kind !== 'intro')
+  const empty = !visibleHistoryItems.some(msg => msg.kind !== 'intro')
 
   useEffect(() => {
     void terminalParityHints()
@@ -499,8 +504,8 @@ export function useMainApp(gw: GatewayClient) {
   // off live geometry. Cost: per-row local state (e.g. systemOpen toggles)
   // resets on resize; small UX hit for a hard correctness win.
   const virtualRows = useMemo<TranscriptRow[]>(
-    () => historyItems.map((msg, index) => ({ index, key: `${messageId(msg)}:c${cols}`, msg })),
-    [cols, historyItems, messageId]
+    () => visibleHistoryItems.map((msg, index) => ({ index, key: `${messageId(msg)}:c${cols}`, msg })),
+    [cols, messageId, visibleHistoryItems]
   )
 
   const detailsLayoutKey = useMemo(() => {
@@ -1635,8 +1640,8 @@ export function useMainApp(gw: GatewayClient) {
   )
 
   const appTranscript = useMemo(
-    () => ({ historyItems, scrollRef, virtualHistory, virtualRows }),
-    [historyItems, virtualHistory, virtualRows]
+    () => ({ historyItems: visibleHistoryItems, scrollRef, virtualHistory, virtualRows }),
+    [visibleHistoryItems, virtualHistory, virtualRows]
   )
 
   return { appActions, appComposer, appProgress, appStatus, appTranscript, gateway }

@@ -268,6 +268,37 @@ describe('createGatewayEventHandler', () => {
     expect(ctx.system.sys.mock.calls.map((call: unknown[]) => call[0])).toEqual(['asana: connected'])
   })
 
+  it('does not paint a queued async delegation notice as a user bubble when TUI notices are off', () => {
+    const appended: Msg[] = []
+    const onEvent = createGatewayEventHandler(buildCtx(appended))
+    const base = {
+      model: 'test',
+      skills: {},
+      tools: {},
+      pending_submissions: [{
+        admission_id: 'adm-a1',
+        input_id: 'in-a1',
+        status: 'queued',
+        user: '[ASYNC DELEGATION BATCH COMPLETE — deleg_test]',
+        display_kind: 'async_delegation_complete',
+        target_session_id: 'focused',
+        target_profile_home: '/home/agentuser/.hermes'
+      }]
+    }
+    patchUiState({ sid: 'focused', showAsyncDelegationNotices: false, info: base as any })
+
+    onEvent({
+      session_id: 'focused',
+      type: 'session.info',
+      payload: {
+        ...base,
+        pending_submissions: [{ ...base.pending_submissions[0], status: 'started' }]
+      }
+    } as any)
+
+    expect(appended).toEqual([])
+  })
+
   it('keeps the durable session id when a session.info payload omits it', () => {
     patchUiState({ sid: 'focused', storedSid: 'durable-1' })
     const onEvent = createGatewayEventHandler(buildCtx([]))

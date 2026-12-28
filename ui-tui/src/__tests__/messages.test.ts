@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest'
 import { patchUiState } from '../app/uiStore.js'
 import { fmtMsgTimestamp, MessageLine } from '../components/messageLine.js'
 import { MAX_HISTORY } from '../config/limits.js'
-import { toTranscriptMessages } from '../domain/messages.js'
+import { toTranscriptMessages, visibleTranscriptMessages } from '../domain/messages.js'
 import { appendTranscriptMessage, capTranscriptHistory } from '../lib/messages.js'
 import { DEFAULT_THEME } from '../theme.js'
 
@@ -112,6 +112,16 @@ describe('toTranscriptMessages', () => {
     } finally {
       patchUiState({ showAsyncDelegationNotices: true })
     }
+  })
+
+  it('retains the display kind so a later config-off pass can hide an already projected row', () => {
+    const [event] = toTranscriptMessages([
+      { role: 'user', text: '[ASYNC DELEGATION BATCH COMPLETE — deleg_test]', display_kind: 'async_delegation_complete' }
+    ])
+
+    expect(event).toMatchObject({ displayKind: 'async_delegation_complete', kind: 'event' })
+    expect(visibleTranscriptMessages([event], false)).toEqual([])
+    expect(visibleTranscriptMessages([event], true)).toEqual([event])
   })
 
   it("shows a plugin card as a system line with the card's own text, not the model's line", () => {

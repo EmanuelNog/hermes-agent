@@ -709,9 +709,21 @@ function applySessionInfo(payload: unknown, { appendMessage, setHistoryItems, se
   // authority starts it, so it lands after the previous assistant reply.
   for (const started of newlyStartedRows(current?.pending_submissions, incoming.pending_submissions)) {
     markBubbleShown(started.input_id)
+    const displayKind = started.display_kind || undefined
+    if (displayKind === 'hidden') {
+      continue
+    }
+    if (displayKind === 'async_delegation_complete' && !getUiState().showAsyncDelegationNotices) {
+      continue
+    }
     // Submitted here: show it as it was typed, chips and their sections.
     const pastes = started.user ? takePastes(started.user) : undefined
-    appendMessage({ role: 'user', text: pastes?.display ?? started.user, ...(pastes && { pastes: pastes.pastes }) })
+    appendMessage({
+      role: 'user',
+      text: pastes?.display ?? started.user,
+      ...(pastes && { pastes: pastes.pastes }),
+      ...(displayKind && { displayKind })
+    })
   }
 
   // A replayed snapshot can be the only terminal signal after reconnect.

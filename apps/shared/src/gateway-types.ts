@@ -28,6 +28,7 @@ export interface SessionInfo extends SessionLiveInfo {
     target_profile_home: string
     status: string
     user: string
+    display_kind?: string | null
     outcome?: string | null
   }>
 }

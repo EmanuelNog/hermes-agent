@@ -124,7 +124,12 @@ export const toTranscriptMessages = (rows: unknown): Msg[] => {
       display_kind && Object.hasOwn(TIMELINE_EVENTS, display_kind) ? TIMELINE_EVENTS[display_kind] : undefined
 
     if (timelineEvent) {
-      out.push({ kind: 'event', role: 'system', text: timelineEvent(row as TranscriptRow, text) })
+      out.push({
+        kind: 'event',
+        role: 'system',
+        text: timelineEvent(row as TranscriptRow, text),
+        ...(display_kind === 'async_delegation_complete' ? { displayKind: display_kind } : {})
+      })
       pending = []
 
       continue
@@ -141,6 +146,12 @@ export const toTranscriptMessages = (rows: unknown): Msg[] => {
 
   return out
 }
+
+/** Hide rows whose display-only TUI visibility option is currently off; the stored rows stay in state.db. */
+export const visibleTranscriptMessages = (messages: Msg[], showAsyncDelegationNotices: boolean): Msg[] =>
+  showAsyncDelegationNotices
+    ? messages
+    : messages.filter(msg => msg.displayKind !== 'async_delegation_complete')
 
 export const fmtDuration = (ms: number) => {
   const t = Math.max(0, Math.floor(ms / 1000))
