@@ -398,7 +398,11 @@ def is_hermes_home_path(home_dir: Path) -> bool:
     profile as missing). ``state.db`` alone does NOT mark a root — it lingers
     on directories that once hosted a home but are no longer installs."""
     try:
-        if any((home_dir / marker).exists() for marker in ("config.yaml", ".env", "installs")):
+        if any((home_dir / marker).exists() for marker in ("config.yaml", ".env")):
+            return True
+        if (home_dir / "installs").is_dir():
+            # Install state (upstream's sudo borrowed-home path boots on a home that may carry no
+            # config.yaml yet) is a hermes-install identity too.
             return True
         profiles_dir = home_dir / "profiles"
         if profiles_dir.is_dir():
