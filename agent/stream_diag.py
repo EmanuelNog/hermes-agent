@@ -32,6 +32,7 @@ def stream_diag_init() -> dict[str, Any]:
     """Fresh per-attempt diagnostic dict; mutated in place by the streaming functions and read by the retry block."""
     return {
         "started_at": time.time(), "first_chunk_at": None, "chunks": 0, "bytes": 0,
+        "out_tokens": 0,  # estimated output tokens, for agent.stream_min_tps
         "headers": {}, "http_status": None, "serving_provider": None,
         # True once a terminal finish_reason is seen on this attempt: tells a mid-flight
         # transport failure (False) from an error raised after completion (#102766).

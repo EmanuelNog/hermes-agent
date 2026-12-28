@@ -242,11 +242,11 @@ DEFAULT_CONFIG: dict[str, Any] = {
         # message isn't served with a skeleton system prompt. On timeout the gate opens and warm-up
         # finishes in the background. 0 = disable warm-up (lazy init).
         "gateway_startup_warmup_timeout": 20,
-        # Stale-stream ceiling (s) for local providers (Ollama, oMLX, llama-cpp) when the base stale
-        # timeout is at its 180s default, so a wedged local server eventually trips the detector
-        # instead of hanging forever. Env HERMES_LOCAL_STREAM_STALE_TIMEOUT overrides.
+        # Stale-stream ceiling (s) for local providers (Ollama, oMLX, llama-cpp) when the base stale timeout is at
+        # its 180s default, so a wedged local server eventually trips the detector (HERMES_LOCAL_STREAM_STALE_TIMEOUT overrides).
         "local_stream_stale_timeout": 900,
         "stream_max_lifetime": 0,  # opt-in whole-stream cap in s, 0 = off (agent/stream_max_lifetime.py)
+        "stream_min_tps": 0, "stream_min_tps_grace_seconds": 15,  # fallback floor in est. tok/s + grace window, 0 = off (agent/stream_speed.py)
         # How user-attached images/audio/video reach the main model (agent/media_input.py). "auto" =
         # native when the model takes it (supports_vision/supports_audio or its catalog; an explicit
         # auxiliary.vision backend keeps images on text), else text; "native" = always attach;

@@ -50,6 +50,7 @@ class FailoverReason(enum.Enum):
     overloaded = "overloaded"            # 503/529 — provider overloaded, backoff
     server_error = "server_error"        # 500/502 — internal server error, retry
     timeout = "timeout"                  # Connection/read timeout — rebuild client + retry
+    slow_stream = "slow_stream"          # Below agent.stream_min_tps — next provider serves it, no same-provider retry
     ssl_cert_verification = "ssl_cert_verification"  # Deterministic TLS chain failure — fail fast with guidance
     context_overflow = "context_overflow"  # Context too large — compress, not failover
     payload_too_large = "payload_too_large"  # request body over a byte cap (413) — shrink images, then compress
@@ -1157,6 +1158,9 @@ def _by_message(c: _Ctx) -> Optional[Verdict]:
 
 def _by_transport(c: _Ctx) -> Optional[Verdict]:
     """SSL, disconnect, circuit-breaker and transport-type heuristics, in that order."""
+    from agent.stream_speed import SlowStreamError
+    if isinstance(c.error, SlowStreamError):  # agent.stream_min_tps: a healthy provider moves on
+        return _v(_R.slow_stream, **_ABORT_FALLBACK)
     msg = c.msg
     # Cert failure → fail fast (checked first: also contains "[ssl:"); transient
     # alert → retry, before disconnects so a flaky handshake never compresses.

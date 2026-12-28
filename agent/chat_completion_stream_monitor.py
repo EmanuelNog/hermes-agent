@@ -22,6 +22,7 @@ from agent.proxy_bypass import is_loopback_host
 from agent.sleep_clock import SleepWatch
 from agent.stream_diag import api_timing_owned_start
 from agent.stream_max_lifetime import StreamLifetime, StreamLifetimeExceeded, resolve_stream_max_lifetime
+from agent.stream_speed import SlowStreamError, evaluate_speed_gate, resolve_speed_gate
 from agent.usage_pricing import has_chat_usage_counts
 from hermes_constants import PARTIAL_STREAM_STUB_ID
 logger = logging.getLogger(__name__)
@@ -56,6 +57,8 @@ class StreamingWaitMonitor:
     stream_attempt_lock: Any
     stream_attempt_state: dict
     _attempt_stream_response: Any
+    _call_done: Any
+    last_chunk_time: dict
     _monitor_interrupted: dict
     _request_cancelled: dict
     _stale_counted_attempts: set
@@ -79,6 +82,9 @@ class StreamingWaitMonitor:
     _liveness_withheld_at = None
     _lifetime = StreamLifetime(0.0)  # opt-in agent.stream_max_lifetime; real clock set when the monitor starts
     _lifetime_kill = None  # (attempt id, elapsed s) of the latest cap kill
+    _speed_gate = None  # resolved agent.stream_min_tps floor (None = off)
+    _speed_kill = None  # (attempt id, rate tok/s, window s) of the latest throughput kill
+    _speed_killed_attempt = 0  # one kill per attempt: the gate does not re-fire while the worker unwinds
     _released_attempt = 0  # attempt currently sleeping in interruptible retry backoff (_wait_stream_retry_backoff)
 
     # ── caller-owned receipts for metered attempts the loop never receives ──
@@ -341,6 +347,8 @@ class StreamingWaitMonitor:
             self._abandon_error = TimeoutError(
                 f"Provider stream stalled: no chunks and the request worker did not unwind after "
                 f"{self._same_attempt_kills} stale-stream kills; request abandoned.")
+        elif kind == "slow_stream" and self._speed_kill is not None and self._speed_gate is not None:
+            self._abandon_error = SlowStreamError(self._speed_kill[1], self._speed_gate.min_tps, self._speed_kill[2])
         else:  # the copy names the setting, like a cap kill that did unwind
             self._abandon_error = StreamLifetimeExceeded(elapsed, self._lifetime.cap)
         self._call_done.set()
@@ -483,6 +491,75 @@ class StreamingWaitMonitor:
         err.__cause__ = e
         return err
 
+    def _as_slow_stream_error(self, e: Exception) -> SlowStreamError | None:
+        """The worker's transport error for an attempt ``agent.stream_min_tps`` killed, replaced
+        with ``SlowStreamError`` (a non-retryable, fallback verdict); None for any other attempt."""
+        kill = self._speed_kill
+        if kill is None or self._speed_gate is None:
+            return None
+        with self.stream_attempt_lock:
+            if kill[0] != int(self.stream_attempt_state["current"]):
+                return None
+        err = SlowStreamError(kill[1], self._speed_gate.min_tps, kill[2])
+        err.__cause__ = e
+        return err
+
+    def _enter_slow_stream_failure(self, e: Exception) -> bool:
+        """A throughput kill ends the attempt with ``SlowStreamError`` and never retries on the
+        same provider: True when this attempt was cut by the floor, else False."""
+        slow = self._as_slow_stream_error(e)
+        if slow is None:
+            return False
+        logger.warning("Stream stopped by agent.stream_min_tps on %s/%s: %s",
+                       self.agent.provider or "unknown", self.agent.model or "unknown", slow)
+        self.result["error"] = slow
+        return True
+
+    def _check_stream_speed(self) -> None:
+        """``agent.stream_min_tps``: cut an attempt below the throughput floor so the next fallback
+        provider serves it. Never cuts once visible answer text reached the user (a fallback would
+        duplicate it) and never on the last provider in the chain (no fallback is pending)."""
+        gate = self._speed_gate
+        if gate is None or self._call_done.is_set() or getattr(self, "_probe_in_flight", False):
+            return
+        if self.deltas_were_sent["yes"] or not self.agent._has_pending_fallback():
+            return
+        diag = getattr(getattr(self, "clients", None), "diag", None)
+        if not isinstance(diag, dict) or not isinstance(diag.get("started_at"), (int, float)):
+            return
+        with self.stream_attempt_lock:
+            attempt = int(self.stream_attempt_state["current"])
+        if not attempt or attempt == self._speed_killed_attempt:
+            return
+        first = diag.get("first_chunk_at")
+        violation = evaluate_speed_gate(
+            gate, started_at=float(diag["started_at"]),
+            first_token_at=float(first) if isinstance(first, (int, float)) else None,
+            out_tokens=int(diag.get("out_tokens", 0) or 0), now=time.time(),
+        )
+        if violation is not None:
+            self._kill_slow_stream(attempt, violation, gate)
+
+    def _kill_slow_stream(self, attempt: int, violation: tuple[float, float], gate: Any) -> None:
+        rate, window = violation
+        model = self.api_kwargs.get("model", "unknown")
+        logger.warning(
+            "Stream below agent.stream_min_tps: %.1f tok/s over %.0fs (floor %g tok/s) — aborting this "
+            "attempt so a fallback provider can serve it. model=%s", rate, window, gate.min_tps, model)
+        self.agent._buffer_diagnostic_status(
+            f"⚠️ Provider too slow ({rate:.0f} tok/s < {gate.min_tps:g} tok/s floor) — "
+            "trying the next provider...")
+        self._speed_killed_attempt = attempt
+        self._speed_kill = (attempt, rate, window)
+        killed = self._attempt_stream_response
+        with contextlib.suppress(Exception):
+            self._cancel_current_stream_attempt("slow_stream_kill")
+            self.clients.close_once("slow_stream_kill")
+        self._shutdown_stale_attempt_socket(killed)
+        self.last_chunk_time["t"] = time.time()  # the stale timer restarts with the kill
+        self._stale_counted_attempts.add(attempt)  # not a stale kill: never bumped in the breaker
+        self._note_attempt_kill(window, "slow_stream")
+
     def _monitor_loop(self) -> None:
         try:
             self._poll_until_done()
@@ -506,6 +583,7 @@ class StreamingWaitMonitor:
                        and is_loopback_host(urlsplit(self.agent.base_url).hostname) else None)
         if not rearmed:  # one lifetime clock per request, as when retries stayed on one worker
             self._lifetime = StreamLifetime(resolve_stream_max_lifetime(self._stream_stale_timeout))
+            self._speed_gate = resolve_speed_gate()
         logger.debug("stream watchdog armed: stale=%.0fs cap=%.0fs model=%s", self._stream_stale_timeout,
                      self._lifetime.cap, self.api_kwargs.get("model", "unknown"))
         while not self._call_done.is_set():
@@ -531,6 +609,7 @@ class StreamingWaitMonitor:
                 self._mon.wait_notice.reset()
                 self._kill_stale_stream(_stale_elapsed)
             self._check_stream_lifetime()
+            self._check_stream_speed()
             if self.agent._interrupt_requested:
                 self._abort_for_interrupt(_stale_elapsed)
                 return
