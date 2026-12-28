@@ -1,4 +1,2 @@
-# br board redirect: this checkout reads the shared ~/.hermes board (relative to .beads/ so it
-# holds on any host that keeps the clone under ~/Projects/<repo>). Retired local board copies live
-# in the desktop Trash (beads-retired-hermes-agent-clone-20261225).
-db: ../../../.hermes/.beads/beads.db
+# Same-repo checkout: share the canonical hermes-agent board in the live checkout.
+db: ../../../.hermes/hermes-agent/.beads/beads.db
