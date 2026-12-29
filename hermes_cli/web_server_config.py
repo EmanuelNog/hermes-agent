@@ -133,8 +133,9 @@ _SCHEMA_OVERRIDES: dict[str, dict[str, Any]] = {
         "deepinfra",
     ),
     "stt.provider": _select(
-        "Speech-to-text provider", "local", "groq", "openai", "mistral", "xai", "elevenlabs", "deepinfra", "gemini"),
+        "Speech-to-text provider", "local", "tinyasr", "groq", "openai", "mistral", "xai", "elevenlabs", "deepinfra", "gemini"),
     "stt.local.model": _select("Local faster-whisper model size", *STT_MODEL_CATALOG["local"]),
+    "stt.tinyasr.model": _select("TinyASR language pack", *STT_MODEL_CATALOG["tinyasr"]),
     "stt.groq.model": _select("Groq Whisper model", *STT_MODEL_CATALOG["groq"]),
     "stt.openai.model": _select("OpenAI transcription model", *STT_MODEL_CATALOG["openai"]),
     "stt.openai.streaming_model": _select("OpenAI live transcription model (stt.streaming)", "gpt-live-transcribe",

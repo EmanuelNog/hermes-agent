@@ -520,10 +520,14 @@ def _imagegen_backend_active(provider: dict, config: dict) -> bool:
 
 def _unset_stt_row(config: dict) -> str:
     """The row an unset ``stt.provider`` runs: the managed (Nous) row when the signed-in account
-    serves it, else Local Whisper (an API key alone never selects a paid row)."""
+    serves it, else the local backend the runtime auto-detects (TinyASR when installed, else
+    Local Whisper; an API key alone never selects a paid row)."""
     from hermes_cli.tools_config import get_nous_subscription_features
 
-    return "nous" if get_nous_subscription_features(config).features["stt"].managed_by_nous else "local"
+    if get_nous_subscription_features(config).features["stt"].managed_by_nous:
+        return "nous"
+    from speech.transcription.tinyasr import tinyasr_available
+    return "tinyasr" if tinyasr_available() else "local"
 
 
 # Non-managed active checks, evaluated in order; the first marker the row carries decides (see ``_has_marker``).

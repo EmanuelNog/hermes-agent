@@ -15,6 +15,11 @@ logger = logging.getLogger("speech.transcription.transcriber")
 DEFAULT_PROVIDER = "local"
 DEFAULT_LOCAL_MODEL = "base"
 DEFAULT_LOCAL_STT_LANGUAGE = "en"
+DEFAULT_TINYASR_MODEL = "en-es-it-pt"
+DEFAULT_TINYASR_LANGUAGE = "en"
+DEFAULT_TINYASR_BEAM = 4
+DEFAULT_TINYASR_THREADS = 4
+DEFAULT_TINYASR_VAD = "silero_vad.onnx"
 DEFAULT_STT_MODEL = os.getenv("STT_OPENAI_MODEL", "whisper-1")
 DEFAULT_GROQ_STT_MODEL = os.getenv("STT_GROQ_MODEL", "whisper-large-v3-turbo")
 DEFAULT_MISTRAL_STT_MODEL = os.getenv("STT_MISTRAL_MODEL", "voxtral-mini-latest")
@@ -48,6 +53,7 @@ MAX_FILE_SIZE = 25 * 1024 * 1024  # 25 MB
 # DeepInfra has no static list: its picker reads the live catalog.
 STT_MODEL_CATALOG = {
     "local": ["base", "tiny", "small", "medium", "large-v3", "turbo"],
+    "tinyasr": ["en-es-it-pt"],
     "groq": ["whisper-large-v3-turbo", "whisper-large-v3"],
     "openai": ["whisper-1", "gpt-4o-mini-transcribe", "gpt-4o-transcribe", "gpt-transcribe"],
     "mistral": ["voxtral-mini-latest", "voxtral-mini-2602"],
@@ -69,7 +75,8 @@ RETIRED_GROQ_MODELS = frozenset({"distil-whisper-large-v3-en"})
 # (``hermes tools``, the desktop Voice settings) and every transcription error, on the relay and the
 # desktop's client-direct path (``speech.voice.client_config`` ships the label), use it.
 BUILTIN_STT_LABELS = {
-    "local": "Local Whisper", "local_command": "Local command", "groq": "Groq", "openai": "OpenAI",
+    "local": "Local Whisper", "local_command": "Local command", "tinyasr": "TinyASR", "groq": "Groq",
+    "openai": "OpenAI",
     "mistral": "Mistral Voxtral", "xai": "xAI", "elevenlabs": "ElevenLabs Scribe", "deepinfra": "DeepInfra",
     "gemini": "Google Gemini"}
 BUILTIN_STT_PROVIDERS = frozenset(BUILTIN_STT_LABELS)
@@ -88,7 +95,7 @@ def stt_provider_label(provider: str) -> str:
 
 
 # Built-in providers that upload audio to a remote API.
-CLOUD_STT_PROVIDERS = frozenset(BUILTIN_STT_PROVIDERS - {"local", "local_command"})
+CLOUD_STT_PROVIDERS = frozenset(BUILTIN_STT_PROVIDERS - {"local", "local_command", "tinyasr"})
 
 
 def _error_result(error: str, **extra: Any) -> dict[str, Any]:

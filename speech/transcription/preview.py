@@ -52,7 +52,7 @@ logger = logging.getLogger(__name__)
 PREVIEW_INTERVAL_S = 0.7
 PREVIEW_MIN_AUDIO_S = 0.6
 PREVIEW_MAX_AUDIO_S = 30.0
-LOCAL_PROVIDERS = frozenset({"local", "local_command"})
+LOCAL_PROVIDERS = frozenset({"local", "local_command", "tinyasr"})
 PREVIEW_ONLY = "live preview only: transcribe the recorded clip"
 _BYTES_PER_S = INPUT_RATE * 2
 # A 100 ms window this loud (s16 RMS) is speech; a quiet room reads < 200.

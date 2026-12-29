@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Speech-to-text transcription used by the gateway for voice messages.
 
-Built-in providers: local (faster-whisper, the free default), local_command, groq, openai
-(also serves the managed ``nous`` selection), mistral, xai, elevenlabs, deepinfra, gemini; plus
+Built-in providers: local (faster-whisper), tinyasr (local INT4 Zipformer engine, the free
+default when installed), local_command, groq, openai (also serves the managed ``nous``
+selection), mistral, xai, elevenlabs, deepinfra, gemini; plus
 user-declared command providers and plugin providers. ``transcribe_audio(path)`` returns
 ``{"success", "transcript", "error"?, "provider"?}``. This module owns provider resolution,
 the dispatcher and the cached local model + idle-unload state; backends live in
@@ -26,7 +27,7 @@ from utils import is_truthy_value
 from speech.transcription.settings import (
     BUILTIN_STT_PROVIDERS, CLOUD_STT_PROVIDERS, DEFAULT_ELEVENLABS_STT_MODEL, DEFAULT_GEMINI_STT_MODEL,
     DEFAULT_GROQ_STT_MODEL, DEFAULT_LOCAL_MODEL, DEFAULT_MISTRAL_STT_MODEL, DEFAULT_PROVIDER,
-    DEFAULT_STT_MODEL, LOCAL_STT_COMMAND_ENV, LOCAL_STT_LANGUAGE_ENV,
+    DEFAULT_STT_MODEL, DEFAULT_TINYASR_MODEL, LOCAL_STT_COMMAND_ENV, LOCAL_STT_LANGUAGE_ENV,
     normalize_xai_stt_model, _error_result, _get_stt_section, _ok_result)
 from speech.transcription.audio import (
     _convert_caf_to_wav, _prepare_audio_for_transcription, _trim_silence_for_cloud_stt,
@@ -45,6 +46,9 @@ from speech.transcription.cloud import (
 from speech.transcription.command import (
     _apply_pre_transcription_hook, _dispatch_to_plugin_provider, _enforce_prompt_length_limit,
     _resolve_command_stt_provider_config, _transcribe_command_stt, _unregistered_stt_provider_error)
+# The ``_transcribe_tinyasr`` handler is looked up in this module's globals by _route_stt_provider.
+from speech.transcription.tinyasr import (
+    _transcribe_tinyasr, tinyasr_available, tinyasr_unavailable_reason)
 
 logger = logging.getLogger(__name__)
 
@@ -148,7 +152,7 @@ def _nous_stt_ready() -> bool:
 
 def _is_local_stt_provider(provider: str) -> bool:
     """Whether *provider* is exempt from Hermes's remote upload cap."""
-    return (provider or "").lower().strip() in {"local", "local_command"}
+    return (provider or "").lower().strip() in {"local", "local_command", "tinyasr"}
 
 
 # ---- Provider resolution ------------------------------------------------
@@ -173,16 +177,26 @@ def _resolve_explicit_openai() -> str:
 
 
 def _detect_local_backend() -> Optional[str]:
-    """faster-whisper > local whisper CLI; None when no local backend is installed.
+    """TinyASR (when its engine files are installed) > faster-whisper > local whisper CLI;
+    None when no local backend is installed.
 
     Resolution only — it must never install. Asking a status probe to resolve the provider used
     to run a full dependency sync here (``_try_lazy_install_stt`` → ``pm.ensure_import``) under
     the per-install lock, so ``wake.status`` and ``/voice status`` could hold a sibling profile's
     backend off its port for the length of a venv rebuild. A missing faster-whisper now reports
     unavailable; the install happens on first transcription, in ``_transcribe_local``."""
+    if tinyasr_available():
+        return "tinyasr"
     if _HAS_FASTER_WHISPER:
         return "local"
     return "local_command" if _has_local_command() else None
+
+
+def _resolve_explicit_tinyasr() -> str:
+    if tinyasr_available():
+        return "tinyasr"
+    logger.warning("STT provider 'tinyasr' configured but unavailable: %s", tinyasr_unavailable_reason())
+    return "none"
 
 
 def _resolve_explicit_local() -> str:
@@ -239,6 +253,7 @@ _CLOUD_PROVIDER_SPECS = {
 _EXPLICIT_RESOLVERS = {
     "local": _resolve_explicit_local,
     "local_command": _resolve_explicit_local_command,
+    "tinyasr": _resolve_explicit_tinyasr,
     "openai": _resolve_explicit_openai}
 
 
@@ -544,6 +559,7 @@ def _limit_model_name(provider: str, stt_config: dict[str, Any], model: Optional
 _BUILTIN_MODEL_KEYS = {
     "local": ("local", "model", DEFAULT_LOCAL_MODEL, False),
     "local_command": ("local", "model", DEFAULT_LOCAL_MODEL, False),
+    "tinyasr": ("tinyasr", "model", DEFAULT_TINYASR_MODEL, True),
     "groq": ("groq", "model", DEFAULT_GROQ_STT_MODEL, True),
     "openai": ("openai", "model", DEFAULT_STT_MODEL, False),
     "mistral": ("mistral", "model", DEFAULT_MISTRAL_STT_MODEL, False),
@@ -625,6 +641,9 @@ def _no_provider_error(provider: str, stt_config: dict[str, Any]) -> dict[str, A
             return _error_result(reason)
     if explicit in ("local", "local_command"):
         return _error_result(_local_stt_unavailable(), provider="local")
+    if explicit == "tinyasr":
+        return _error_result(tinyasr_unavailable_reason(stt_config) or "TinyASR is unavailable.",
+                             provider="tinyasr")
     reason = (_CLOUD_PROVIDER_SPECS.get(explicit or "") or (None, None))[1]
     if reason:
         return _error_result(reason, provider=explicit)
@@ -670,7 +689,11 @@ def transcribe_audio_local_fallback(file_path: str, model: Optional[str] = None)
     error = _validate_audio_file(file_path, enforce_size_limit=False)
     if error:
         return error
-    local_model = model or (_load_stt_config().get("local") or {}).get("model", DEFAULT_LOCAL_MODEL)
+    stt_config = _load_stt_config()
+    local_model = model or (stt_config.get("local") or {}).get("model", DEFAULT_LOCAL_MODEL)
+    if tinyasr_available(stt_config):
+        pack = str((stt_config.get("tinyasr") or {}).get("model") or "") or DEFAULT_TINYASR_MODEL
+        return _transcribe_tinyasr(file_path, pack)
     if _HAS_FASTER_WHISPER:
         return _transcribe_local(file_path, _normalize_local_model(local_model))
     if _has_local_command():

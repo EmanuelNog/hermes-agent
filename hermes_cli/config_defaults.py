@@ -1115,8 +1115,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "enabled": True,
         # Echo the raw transcript of gateway voice messages back as a 🎙️ message.
         "echo_transcripts": True,
-        # No seeded "provider" (stored = explicit pick; unset = Nous if signed in, else local): local | groq |
-        # openai | mistral | elevenlabs | deepinfra | xai | gemini. Global language hint unless a per-provider one
+        # No seeded "provider" (stored = explicit pick; unset = Nous if signed in, else local): local | tinyasr |
+        # groq | openai | mistral | elevenlabs | deepinfra | xai | gemini. Global language hint unless a per-provider one
         # overrides it; "en" because Whisper auto-detect misreads short clips; "" = auto; "es", ...
         "language": "en",
         "streaming": False,  # live partial text while speaking (openai/xai/elevenlabs); failure = file path
@@ -1174,10 +1174,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "tag_audio_events": False,
             "diarize": False,
         },
-        # deepinfra: empty model = first stt-tagged model from the live catalog; optional "base_url" overrides it for STT
-        "deepinfra": {"model": ""},
-        # gemini mode: verbatim | smart (drops fillers, applies spoken self-corrections); blank language = stt.language
-        "gemini": {"model": "gemini-transcribe-1", "language": "", "mode": "verbatim"},
+        "deepinfra": {"model": ""},  # empty = first stt-tagged live-catalog model; "base_url" overrides for STT
+        "gemini": {"model": "gemini-transcribe-1", "language": "", "mode": "verbatim"},  # mode: verbatim | smart
+        "tinyasr": {"model": "en-es-it-pt", "language": "", "beam": 4, "threads": 4, "vad": "silero_vad.onnx", "library": "", "model_dir": ""},
     },
 
     "voice": VOICE_DEFAULTS,

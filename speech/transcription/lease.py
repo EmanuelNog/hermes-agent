@@ -34,12 +34,12 @@ def warm_stt_provider(
 ) -> dict[str, Any]:
     """Pre-load the configured STT engine so the next transcription starts hot.
 
-    Blocking; never raises. Only the ``local`` (faster-whisper) provider has
-    anything resident: it fills the same cache slot ``_transcribe_local``
-    reads (including first-use download and lazy install). ``local_command``
-    shells out to an external binary and cloud providers are remote, so both
-    are ``action: "noop"``. The result carries ``provider`` / ``warmed`` /
-    ``action`` / ``error``.
+    Blocking; never raises. ``local`` (faster-whisper) and ``tinyasr`` have a
+    resident engine: each fills the cache slot its transcription handler reads
+    (including first-use download and lazy install for faster-whisper).
+    ``local_command`` shells out to an external binary and cloud providers are
+    remote, so both are ``action: "noop"``. The result carries ``provider`` /
+    ``warmed`` / ``action`` / ``error``.
     """
     from speech.transcription import transcriber as transcription_tools
     from speech.transcription.local import _normalize_local_model
@@ -48,10 +48,22 @@ def warm_stt_provider(
         stt_config = transcription_tools._load_stt_config()
     name = (provider or transcription_tools._action_provider(stt_config) or "").lower().strip()
     result: dict[str, Any] = {"provider": name, "warmed": False, "action": "noop"}
-    if name not in {"local", "local_command"}:
+    if name not in {"local", "local_command", "tinyasr"}:
         return result
     if name == "local_command":
         result.update(warmed=True)
+        return result
+    if name == "tinyasr":
+        from speech.transcription import tinyasr as tinyasr_backend  # health: allow PLC0415 -- warm-only import
+        started = time.monotonic()
+        try:
+            was_cached = tinyasr_backend.warm_models(stt_config)
+        except Exception as exc:  # health: allow BLE001 -- warm-up reports the failure, never raises
+            logger.warning("[STT] warm-up for tinyasr failed: %s", exc)
+            result.update(action="error", error=str(exc))
+            return result
+        elapsed_ms = int((time.monotonic() - started) * 1000)
+        result.update(warmed=True, action="cached" if was_cached else "loaded", elapsed_ms=elapsed_ms)
         return result
     if not transcription_tools._HAS_FASTER_WHISPER and not transcription_tools._try_lazy_install_stt():
         result.update(action="error", error=transcription_tools._local_stt_unavailable())

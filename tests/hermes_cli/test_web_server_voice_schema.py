@@ -56,7 +56,7 @@ def test_first_schema_request_offers_plugin_voice_providers(monkeypatch):
 
     assert "schema-plugin-tts" in fields["tts.provider"]["options"]
     assert fields["stt.provider"]["type"] == "select"
-    assert fields["stt.provider"]["options"][:2] == ["local", "groq"]
+    assert fields["stt.provider"]["options"][:2] == ["local", "tinyasr"]
     assert "schema-plugin-stt" in fields["stt.provider"]["options"]
 
 

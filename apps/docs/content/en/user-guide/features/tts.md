@@ -517,7 +517,8 @@ Voice messages sent on Telegram, Discord, WhatsApp, Slack, or Signal are automat
 
 | Provider | Quality | Cost | API Key |
 |----------|---------|------|---------| 
-| **Local Whisper** (default) | Good | Free | None needed |
+| **Local Whisper** (default when TinyASR isn't installed) | Good | Free | None needed |
+| **TinyASR** (default when its engine is installed) | Good | Free | None needed |
 | **Nous Subscription** (default when signed in) | Good–Best | Included with your Nous Portal plan | Nous Portal sign-in |
 | **Groq Whisper API** | Good–Best | Free tier | `GROQ_API_KEY` |
 | **OpenAI Whisper API** | Good–Best | Paid | `VOICE_TOOLS_OPENAI_KEY` or `OPENAI_API_KEY` |
@@ -531,11 +532,19 @@ Local transcription needs no setup: if `faster-whisper` is missing, Hermes insta
 ```yaml
 # In ~/.hermes/config.yaml
 stt:
-  provider: "local"           # "local" | "groq" | "openai" | "mistral" | "xai" | "elevenlabs" | "deepinfra"
+  provider: "local"           # "local" | "tinyasr" | "groq" | "openai" | "mistral" | "xai" | "elevenlabs" | "deepinfra"
   language: "en"              # Global hint; blank falls back to HERMES_LOCAL_STT_LANGUAGE, then auto-detect
   local:
     model: "base"             # tiny, base, small, medium, large-v3, turbo
     language: ""              # blank inherits stt.language, then HERMES_LOCAL_STT_LANGUAGE
+  tinyasr:
+    model: "en-es-it-pt"      # language pack basename (<model_dir>/<model>.tzf)
+    language: ""              # blank inherits stt.language, then HERMES_LOCAL_STT_LANGUAGE
+    beam: 4                   # full-context beam width (0 = library default 4, 1 = greedy)
+    threads: 4                # engine worker threads
+    vad: "silero_vad.onnx"    # Silero VAD file inside model_dir
+    library: ""               # "" = <hermes home>/tools/tinyasr/libtinyasr.so
+    model_dir: ""             # "" = <hermes home>/models/tinyasr
   groq:
     language: ""              # blank inherits stt.language, then HERMES_LOCAL_STT_LANGUAGE
   openai:
@@ -569,6 +578,8 @@ HF_HUB_DISABLE_XET=1
 ```
 
 `HF_HUB_DISABLE_XET=1` keeps downloads on the mirror's regular HTTP path instead of contacting Xet CAS hosts that do not honor `HF_ENDPOINT`.
+
+**Local TinyASR** — Runs [TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) locally: an INT4 Zipformer engine (Rust, driven in-process through `libtinyasr.so`) with ~30–38 MB language packs and a Silero VAD. It is faster and much smaller than Whisper, emits casing/punctuation and word timestamps, and asks ~90 MB resident. Hermes looks for the engine at `stt.tinyasr.library` (default `<hermes home>/tools/tinyasr/libtinyasr.so`) and its model files in `stt.tinyasr.model_dir` (default `<hermes home>/models/tinyasr`: `<model>.tzf` + `silero_vad.onnx`); it is installed manually, not downloaded on first use — build the shared library from [github.com/dkaraush/tinyasr](https://github.com/dkaraush/tinyasr) (`cargo rustc --release --features c-api -- --crate-type cdylib`) and fetch `models/en-es-it-pt.tzf.gz` + `models/silero_vad.onnx.gz` from the model card (gunzip them). With `stt.provider` unset, TinyASR is preferred whenever its files are present; an explicit `stt.provider: tinyasr` with a missing file fails with the missing path instead of falling back. TinyASR needs `ffmpeg` to decode audio and refuses (returns an empty transcript) when its VAD hears no speech. `stt.tinyasr.*` keys: `model`, `language`, `beam`, `threads`, `vad`, `library`, `model_dir`.
 
 **Groq API** — Requires `GROQ_API_KEY`. Good cloud fallback when you want a free hosted STT option. Use `stt.groq.language` for a provider-specific language hint or `stt.language` for a global hint. `HERMES_LOCAL_STT_LANGUAGE` is used only when neither setting supplies a non-empty hint. Groq Whisper auto-detects when no hint remains after resolution.
 
@@ -615,7 +626,7 @@ An **explicit** `stt.provider` selection (written in `config.yaml`, e.g. via `he
 
 When **no provider has ever been selected**, Hermes uses a default that costs nothing extra:
 - **Signed in to Nous Portal** (a plan that includes speech-to-text) → the Nous Subscription route, billed to your plan
-- **Otherwise** → Local Whisper (faster-whisper, installed on first use), then a local `whisper` CLI or `HERMES_LOCAL_STT_COMMAND`
+- **Otherwise** → TinyASR (when its engine files are installed), then Local Whisper (faster-whisper, installed on first use), then a local `whisper` CLI or `HERMES_LOCAL_STT_COMMAND`
 - **An API key alone never selects a paid API.** A `GROQ_API_KEY`, `OPENAI_API_KEY`, `MISTRAL_API_KEY`, `XAI_API_KEY`, `ELEVENLABS_API_KEY`, `DEEPINFRA_API_KEY` or `GEMINI_API_KEY` set for chat or TTS is not used for transcription until you pick that provider (`hermes tools` → Speech-to-Text, Desktop Voice settings, or `hermes config set stt.provider groq`). Before this release Hermes fell back to those keys when Local Whisper was missing; set `stt.provider` to keep that behaviour.
 - **Nothing available** → Voice messages pass through with an accurate note to the user
 
@@ -698,7 +709,7 @@ The shell command runs under the same user as Hermes with full filesystem access
 
 ### Python plugin providers (STT)
 
-For STT engines that aren't built-in AND can't be expressed as a shell command (need a Python SDK, OAuth-refreshing auth, streaming chunks, etc.), register a Python plugin via `ctx.register_transcription_provider()`. The plugin **coexists with** the 8 built-in providers (`local`, `local_command`, `groq`, `openai`, `mistral`, `xai`, `elevenlabs`, `deepinfra`) and the `stt.providers.<name>: type: command` registry — built-ins keep their native implementations and always win on name collision; command providers win over plugins of the same name (config is more local than plugin install).
+For STT engines that aren't built-in AND can't be expressed as a shell command (need a Python SDK, OAuth-refreshing auth, streaming chunks, etc.), register a Python plugin via `ctx.register_transcription_provider()`. The plugin **coexists with** the 9 built-in providers (`local`, `tinyasr`, `local_command`, `groq`, `openai`, `mistral`, `xai`, `elevenlabs`, `deepinfra`) and the `stt.providers.<name>: type: command` registry — built-ins keep their native implementations and always win on name collision; command providers win over plugins of the same name (config is more local than plugin install).
 
 #### When to pick which (STT)
 
