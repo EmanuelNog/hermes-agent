@@ -21,8 +21,8 @@ from pathlib import Path
 from typing import Any, Optional
 
 from hermes_constants import get_hermes_home
-from tools.transcription_audio import _find_ffmpeg_binary
-from tools.transcription_common import _config_number
+from speech.transcription.audio import _find_ffmpeg_binary
+from speech.transcription.settings import _config_number
 from utils import is_truthy_value
 
 # Log-record parity with the origin module.

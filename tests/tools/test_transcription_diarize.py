@@ -19,7 +19,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-import tools.transcription_tools as tt
+import speech.transcription.transcriber as tt
 from tools.transcription_diarize import (
     DiarizeUnavailable,
     assign_speakers,
