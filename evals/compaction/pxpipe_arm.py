@@ -100,7 +100,7 @@ def render_pages(text: str, out_dir: Path, cols: Optional[int] = None) -> dict[s
 def build_arm(spec: dict, messages: list[dict[str, Any]], work_dir: Path,
              model: str = "anthropic/claude-fable-5") -> tuple[list[dict[str, Any]], Any, dict]:
     """Return (compressed messages, stub compressor, compaction-cost dict with `media`)."""
-    from agent.context_compressor import ContextCompressor
+    from agent.compaction.context_compressor import ContextCompressor
 
     opt = PxpipeOptions(**(spec.get("pxpipe") or {}))
     if not opt.provider or not opt.model:

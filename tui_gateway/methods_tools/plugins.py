@@ -21,6 +21,12 @@ def _plugin_rows() -> list[dict]:
         return _plugin_rows_in_snapshot()
 
 
+def _plugin_ref_pins(pc) -> dict:
+    """``--ref`` installs: pinned_sha so the desktop can show the pin."""
+    ref_pins = pc._read_install_metadata()  # ``--ref`` installs: pinned_sha so the desktop can show the pin
+    return ref_pins
+
+
 def _plugin_rows_in_snapshot() -> list[dict]:
     pc = _tools_mod("hermes_cli.plugins_cmd")
     cat = _tools_mod("hermes_cli.plugins_cmd_catalog")
@@ -28,7 +34,13 @@ def _plugin_rows_in_snapshot() -> list[dict]:
     # pins power the desktop's "Update to <pin>" affordance; titles are the server-sentence display
     # names. One live-catalog resolution for the whole listing (see ``catalog_rows_maps``).
     pins, versions, titles, defaults = cat.catalog_rows_maps()
-    ref_pins = pc._read_install_metadata()  # ``--ref`` installs: pinned_sha so the desktop can show the pin
+    try:
+        ref_pins = _plugin_ref_pins(pc)
+    except pc.PluginOperationError as exc:
+        # One unreadable sidecar must not blank the whole inventory (or fail a toggle that already
+        # applied); install/update/remove still refuse on it.
+        logger.warning("Plugin list without pin info: %s", exc)  # ty: ignore[unresolved-reference]  # server globals
+        ref_pins = {}
     # git installs the last update check found behind (the gateway's daily check or `check-updates`); no
     # network here — the listing must stay fast.
     git_updates = _tools_mod("hermes_cli.plugins_cadence").cached_git_updates(ref_pins)

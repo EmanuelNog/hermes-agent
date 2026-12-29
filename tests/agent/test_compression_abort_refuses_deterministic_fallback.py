@@ -13,7 +13,7 @@ import os
 from pathlib import Path
 from unittest.mock import patch
 
-from agent.context_compressor import SUMMARY_PREFIX
+from agent.compaction.context_compressor import SUMMARY_PREFIX
 from tests.fixtures.storage_seed import seed_session
 from tests.gateway.fixtures.storage_handles import storage_handle
 
@@ -65,7 +65,7 @@ def test_abort_flag_refuses_the_deterministic_fallback(tmp_path):
     compressor.abort_on_summary_failure = True
     live = _transcript()
 
-    with patch("agent.context_compressor.call_llm", side_effect=AssertionError("no LLM call may be made")), \
+    with patch("agent.compaction.context_compressor.call_llm", side_effect=AssertionError("no LLM call may be made")), \
             patch.object(type(compressor), "_feasibility_skip", lambda self, *a, **k: True):
         out, _ = agent._compress_context(live, "sys", approx_tokens=400_000)
 
@@ -83,7 +83,7 @@ def test_without_the_flag_the_deterministic_fallback_still_commits(tmp_path):
     compressor.abort_on_summary_failure = False
     live = _transcript()
 
-    with patch("agent.context_compressor.call_llm", side_effect=AssertionError("no LLM call may be made")), \
+    with patch("agent.compaction.context_compressor.call_llm", side_effect=AssertionError("no LLM call may be made")), \
             patch.object(type(compressor), "_feasibility_skip", lambda self, *a, **k: True):
         out, _ = agent._compress_context(live, "sys", approx_tokens=400_000)
 

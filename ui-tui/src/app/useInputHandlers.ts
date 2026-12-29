@@ -14,7 +14,13 @@ import { computeWheelStep, initWheelAccelForHost, syncScrollSpeedBase } from '..
 import { closeWidget, dispatchWidgetInput } from '../sdk/host.js'
 
 import { $agentDockCollapsed } from './agentRoster.js'
-import { $backtrackPrime, $pendingRewind, cancelBacktrackPrime, cancelPendingRewind, primeBacktrack } from './backtrackStore.js'
+import {
+  $backtrackPrime,
+  $pendingRewind,
+  cancelBacktrackPrime,
+  cancelPendingRewind,
+  primeBacktrack
+} from './backtrackStore.js'
 import { getInputSelection } from './inputSelectionStore.js'
 import {
   type ComposerActions,
@@ -28,6 +34,7 @@ import {
   type UiState
 } from './interfaces.js'
 import {
+  $clarifyPages,
   $isBlocked,
   $overlayState,
   capturePromptResponseGuard,
@@ -298,19 +305,21 @@ export const browseScrollRow = (
 export function shouldFallThroughForScroll(key: {
   ctrl?: boolean
   downArrow: boolean
+  meta?: boolean
   pageDown: boolean
   pageUp: boolean
   shift: boolean
   upArrow: boolean
   wheelDown: boolean
   wheelUp: boolean
-}): boolean {
+}, questionPager = false): boolean {
   if (key.wheelUp || key.wheelDown) {
     return true
   }
 
+  // Alt+PgUp/PgDn page a long clarify question; only plain PgUp/PgDn scroll the transcript behind it.
   if (key.pageUp || key.pageDown) {
-    return true
+    return !(questionPager && key.meta)
   }
 
   if (key.shift && (key.upArrow || key.downArrow)) {
@@ -537,7 +546,10 @@ export function useInputHandlers(ctx: InputHandlerContext): InputHandlerResult {
       // legacy server→client request resolves its response frame locally.
       if (overlay.approval.sharedControl) {
         return gateway
-          .rpc<SharedControlRespondResponse>('approval.respond', { choice: 'deny', ...sharedControlParams(overlay.approval) })
+          .rpc<SharedControlRespondResponse>('approval.respond', {
+            choice: 'deny',
+            ...sharedControlParams(overlay.approval)
+          })
           .then(r => r && fresh() && settle())
       }
 
@@ -792,7 +804,7 @@ export function useInputHandlers(ctx: InputHandlerContext): InputHandlerResult {
       // answering felt like the prompt had locked the entire UI.  Explicitly
       // skip the prompt-overlay early-return for scroll keys so they fall
       // through to the wheel / PageUp / Shift+arrow handlers below.
-      const fallThroughForScroll = promptOverlay && shouldFallThroughForScroll(key)
+      const fallThroughForScroll = promptOverlay && shouldFallThroughForScroll(key, $clarifyPages.get() > 1)
 
       // Default-mode backtrack browses the real transcript: ↑↓/jk scroll it a row.
       const browseRow = $overlayState.get().rewind && !NATIVE_MODE ? browseScrollRow(ch, key) : 0
@@ -823,8 +835,6 @@ export function useInputHandlers(ctx: InputHandlerContext): InputHandlerResult {
 
       if (isCtrl(key, ch, 'c') || (key.escape && hasSensitivePrompt(overlay))) {
         cancelOverlayFromCtrlC()
-      } else if (key.escape && overlay.sessions) {
-        patchOverlayState({ sessions: false })
       }
 
       // When a prompt overlay is up and the user pressed a scroll key, fall

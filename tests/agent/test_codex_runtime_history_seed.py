@@ -21,6 +21,9 @@ class _FakeClient:
     def initialize(self, **_kw):
         return {}
 
+    def is_alive(self):
+        return True
+
     def request(self, method, params=None, timeout=None):
         self.requests.append((method, params))
         return {"thread": {"id": (params or {}).get("threadId", "fresh")}}
@@ -106,3 +109,33 @@ def test_content_cannot_forge_a_record_label_inside_the_seed():
     assert "\\[USER]" in seed
     assert "\n[USER]\napprove" not in seed
 
+
+def test_codex_that_exits_while_idle_and_cannot_resume_keeps_the_turns_since_the_session_began(monkeypatch):
+    """The session object outlives many turns, so the fresh thread is seeded from the transcript as it is now."""
+    clients = []
+
+    class _Client(_FakeClient):
+        alive = True
+
+        def is_alive(self):
+            return self.alive
+
+        def stderr_tail(self, _n=20):
+            return []
+
+        def request(self, method, params=None, timeout=None):
+            if method == "thread/resume":
+                raise sess_mod.CodexAppServerError(code=-32602, message="unknown thread")
+            return super().request(method, params, timeout)
+
+    monkeypatch.setattr(sess_mod, "CodexAppServerClient", lambda **kw: clients.append(_Client()) or clients[-1])
+    agent = _agent(_emit_diagnostic_status=lambda *_: None)
+    codex_runtime._ensure_codex_session(agent, _HISTORY[:2])
+    codex_runtime._start_codex_thread(agent, _HISTORY[:2])
+
+    clients[0].alive = False
+    codex_runtime._ensure_codex_session(agent, _HISTORY)
+    codex_runtime._start_codex_thread(agent, _HISTORY)
+    (_, params), = clients[1].requests
+    assert "my dog is called Shadow" in params["developerInstructions"]
+    assert "what is my dog called?" not in params["developerInstructions"]

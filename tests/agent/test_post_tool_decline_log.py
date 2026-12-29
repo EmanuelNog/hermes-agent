@@ -11,8 +11,7 @@ from __future__ import annotations
 import logging
 from types import SimpleNamespace
 
-from agent.compaction.turn_compaction_guard import TurnCompactionGuard
-from agent.compaction.turn_preflight import compress_after_tool_results
+from agent.compaction.turn.preflight_flow import TurnCompactionGuard, compress_after_tool_results
 
 THRESHOLD = 1_000
 ABOVE = 5_000
@@ -43,6 +42,8 @@ def _agent(*, enabled: bool = True, awaiting: bool = False,
         tools=[],
         _usage_anchor=None,
         _user_turn_count=7,
+        _compression_feasibility_checked=True,
+        _compression_feasibility_route=None,
         _safe_print=lambda *_a: None,
         _emit_status=lambda _m: None,
         _emit_warning=lambda _m: None,
@@ -126,7 +127,7 @@ def test_the_tripped_anti_thrash_breaker_names_itself(caplog):
     chk-n5va.98 measured is exactly in-memory and dies with the agent, while state.db stays clean.
     Pre-fix the only trace was a UI warning deduped per block kind, so nothing reached a log.
     """
-    from agent.context_compressor import ContextCompressor
+    from agent.compaction.context_compressor import ContextCompressor
 
     compressor = ContextCompressor(model="m", config_context_length=200_000)
     compressor._verify_compaction_cleared_threshold = True

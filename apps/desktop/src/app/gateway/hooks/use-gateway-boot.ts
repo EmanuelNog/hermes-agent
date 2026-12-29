@@ -347,13 +347,13 @@ export function useGatewayBoot({
     // publish overlays it; a descriptor minted later already carries it.
     let latestWindowState: HermesWindowState | null = null
 
-    const publish = (next: HermesConnection | null) => {
+    const publish = (next: HermesConnection | null, shown?: string) => {
       if (next && latestWindowState) {
         next = { ...next, ...latestWindowState }
       }
 
       callbacksRef.current.onConnectionReady(next)
-      setConnection(next)
+      setConnection(next, shown)
       desktop?.setActiveConnectionRoute?.(
         next
           ? {
@@ -561,7 +561,7 @@ export function useGatewayBoot({
         // Otherwise a background-profile view would inherit the primary's
         // mode/baseUrl and break image.attach / fs / media routing (#46651).
         if (isActivePrimary()) {
-          publish(conn)
+          publish(conn, $activeGatewayProfile.get())
         }
 
         // Re-mint the WS URL before reconnecting. OAuth tickets are single-use
@@ -596,7 +596,7 @@ export function useGatewayBoot({
             recordPrimaryConnection(refreshed)
             dialRevision = primaryRouteRevision
             if (isActivePrimary()) {
-              publish(refreshed)
+              publish(refreshed, $activeGatewayProfile.get())
             }
           },
           wsUrl
@@ -1250,6 +1250,7 @@ export function useGatewayBoot({
 
       if (st === 'open') {
         bootSnapshotSuperseded = true
+        desktop.gatewayConnected?.()
         openedAt = Date.now()
         primaryReauth.clear()
         clearReconnectTimer()
@@ -1585,7 +1586,7 @@ export function useGatewayBoot({
       const current = $connection.get()
 
       if (current) {
-        publish(current)
+        publish(current, $activeGatewayProfile.get())
       }
     })
 

@@ -122,7 +122,8 @@ def _memory_provider_init_kwargs(agent, platform) -> dict[str, Any]:
         "platform": platform or "cli",
         "hermes_home": str(get_hermes_home()),
         # platform="cron" (scheduler) / "subagent" (delegate_task) → providers skip writes (MemoryProvider.initialize);
-        # a fork that loads a provider only for the checkpoint gate names its scope (memory_agent_context).
+        # a fork that loads a provider only for the checkpoint gate names its scope (memory_agent_context:
+        # "subagent", or "flush" for a gateway compaction agent).
         "agent_context": getattr(agent, "memory_agent_context", None)
         or (platform if platform in ("cron", "subagent") else "primary"),
     }
@@ -141,6 +142,8 @@ def _memory_provider_init_kwargs(agent, platform) -> dict[str, Any]:
         # user. No warning_callback here — the TUI has its own notice spine.
         kwargs["status_callback"] = lambda message: agent._emit_status_kind(
             "recall", message, origin="memory_provider")
+    elif kwargs["platform"] == "desktop":
+        kwargs.update(status_callback=agent._emit_status, warning_callback=agent._emit_warning)
     # Every platform (AIAgent builds): a provider that pauses or degrades (out of credits, rejected
     # credential) can reach the user through the same ``AgentNotice`` channel the drivers use.
     # ``_emit_notice`` resolves ``agent.notice_callback`` per call, so the gateway's per-turn wiring is

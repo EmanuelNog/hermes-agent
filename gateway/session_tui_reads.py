@@ -318,7 +318,9 @@ def _idle_replay(authority, policy, config, model, row, launch_url) -> NativeRep
             mode = entry.get('api_mode') or _detect_api_mode_for_url(configured) or 'chat_completions'
     if configured.rstrip('/') != url.rstrip('/') or mode != runtime.api_mode:
         return None
-    route = SimpleNamespace(provider=provider, base_url=url, model=model, api_mode=runtime.api_mode)
+    # The route fields native compaction reads off a live agent, at a fresh agent's values.
+    route = SimpleNamespace(provider=provider, base_url=url, model=model, api_mode=runtime.api_mode,
+                            runtime_capabilities=None, capabilities={}, _native_compaction_rejected=False)
     return _policy_replay(authority, policy, route, config)
 
 
@@ -448,10 +450,10 @@ def _saved_route(row) -> tuple:
 
 
 def _agent_context_marks(agent) -> tuple:
-    """What the breakdown reads off the agent besides the transcript: model, toolset size, window,
-    measured prompt tokens, compressions and the usage anchors."""
-    comp = getattr(agent, 'context_compressor', None)
+    """What the breakdown reads off the agent besides the transcript: model, toolset size, its
+    ``ContextSnapshot`` (window, measured prompt tokens, compressions, awaiting-real-usage) and the
+    usage anchors."""
+    from agent.compaction.ui.display import context_snapshot
     return (getattr(agent, 'model', None), getattr(agent, 'provider', None), len(getattr(agent, 'tools', None) or ()),
-            *(getattr(comp, name, None) for name in ('context_length', 'last_prompt_tokens', 'compression_count',
-                                                    'awaiting_real_usage_after_compression')),
+            context_snapshot(agent),
             repr(getattr(agent, '_turn_base_usage_anchor', None)), repr(getattr(agent, '_usage_anchor', None)))

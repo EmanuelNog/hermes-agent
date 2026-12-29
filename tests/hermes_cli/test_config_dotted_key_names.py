@@ -315,7 +315,7 @@ class TestFlatScalarMappingDottedKey:
     def test_split_shape_breaks_the_threshold_resolver(self):
         """The guard exists because the nested shape is unreadable: ``float(<dict>)`` raises in
         the model-threshold resolver, and agent_init's type filter silently DROPS the override."""
-        from agent.context_compressor import resolve_model_threshold
+        from agent.compaction.context_compressor import resolve_model_threshold
 
         nested = {"Inkling-mini": 0.5, "Qwen3": {"6-35B-A3B-UD-IQ4_XS-MTP": 0.4}}
         with pytest.raises(TypeError):
@@ -328,7 +328,7 @@ class TestFlatScalarMappingDottedKey:
         assert thresholds == {"Inkling-mini": 0.5, self.MODEL: 0.4}
         assert all(isinstance(v, float) for v in thresholds.values())
         # The real reader now applies the override instead of falling back to the global.
-        from agent.context_compressor import resolve_model_threshold
+        from agent.compaction.context_compressor import resolve_model_threshold
 
         assert resolve_model_threshold(self.MODEL, thresholds, 0.9) == 0.4
 

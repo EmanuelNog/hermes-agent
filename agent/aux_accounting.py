@@ -74,7 +74,7 @@ def reset_accounting_context(token) -> None:
 
 
 @contextmanager
-def accounting_scope(session_db: Any, session_id: Optional[str]):
+def accounting_scope(session_db: Any, session_id: Optional[str], *, persistence: Any = None):
     """Publish accounting handles for a call that may run outside an agent turn; restore after.
 
     Compaction is the caller that needs this: its summary spend has to land on the per-task
@@ -89,7 +89,7 @@ def accounting_scope(session_db: Any, session_id: Optional[str]):
     if _accounting.get() is not None or session_db is None or not session_id:
         yield
         return
-    token = _accounting.set((session_db, session_id))
+    token = set_accounting_context(session_db, session_id, persistence=persistence)
     try:
         yield
     finally:

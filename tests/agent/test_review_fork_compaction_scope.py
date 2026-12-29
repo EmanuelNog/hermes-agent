@@ -81,6 +81,7 @@ def _pressured_compressor(prompt_tokens: int, *, window: int = 1_000_000) -> Mag
     compressor.context_length = window
     compressor.threshold_tokens = window // 2
     compressor.last_prompt_tokens = prompt_tokens
+    compressor.last_real_prompt_tokens = prompt_tokens
     compressor.awaiting_real_usage_after_compression = False
     compressor.should_compress.return_value = True
     compressor.should_defer_preflight_to_real_usage.return_value = True
@@ -191,7 +192,7 @@ class TestReviewForkThresholdHelper:
     """The gate helper both automatic sites share."""
 
     def _helper(self, agent, tokens):
-        from agent.turn_context import _review_fork_threshold_only
+        from agent.compaction.conversation_compression import review_fork_threshold_only as _review_fork_threshold_only
 
         return _review_fork_threshold_only(agent, tokens)
 

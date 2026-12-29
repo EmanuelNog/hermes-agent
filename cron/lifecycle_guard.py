@@ -835,7 +835,6 @@ def _parse_ssh_remote(
     tokens: list[str], ssh_index: int,
 ) -> Optional[tuple[int, str]]:
     """``(remote_token_index, target_host)`` for an executed ssh invocation, else None.
-
     Mirrors OpenSSH's option grammar: value options consume a following token (or attached text),
     ``--`` ends options, and options are still parsed after the destination until the first
     non-option word, which starts the remote command.
@@ -996,7 +995,6 @@ def _shell_payload_word_index(name: str, tokens: list[str], index: int) -> Optio
 
 def _raw_expands_command_substitution(raw: str) -> bool:
     """True when the local shell would expand ``$(...)``/backtick inside *raw* before ssh runs.
-
     Inside single quotes the text is literal (expanded remotely, if at all); inside double quotes
     and unquoted text it executes locally first, so such an ssh segment must stay unmasked.
     """
@@ -1041,7 +1039,6 @@ def _executable_basename(token: str) -> str:
 
 def _mask_remote_ssh_commands(text: str, *, _depth: int = 0) -> str:
     """Replace ssh remote command tails targeting another host with ``true``.
-
     Only the executed ``ssh`` segment's remote tail is removed from the scanned text; the ssh
     options/prefix and every local segment stay visible to the lifecycle, launchctl and gateway-PID
     passes. A local destination (localhost, loopback, this hostname) or unparseable invocation is
@@ -1352,7 +1349,7 @@ def _targets_gateway_pid(
     referenced scripts reach this through the recursive walk; ``eval`` / ``powershell -c`` / ``cmd /c``
     payloads go to *rescan* (the walk passes its own ``recurse``, so they open ``sh -c`` payloads and
     scripts too). Command substitutions are matched on raw text, quotes included, so they are re-scanned
-    by this check alone: the full walk would fail closed on an inert ``'$(bash /dev/null)'``."""
+    by this check alone: the full walk would fail closed on an inert ``'$(bash /dev/zero)'``."""
     from approval.detection.shell_heredoc import strip_inert_heredoc_bodies
 
     rescan = rescan or (lambda text: _targets_gateway_pid(text, gateway_pid, depth=depth + 1))
@@ -1800,7 +1797,9 @@ def _read_referenced_script_isolated(
     try:
         result = bounded_probe_run(
             _reader_argv(path, _capped_read_limit(max_bytes)), timeout=_WORKER_TIMEOUT_S, text=False,
-            raise_on_spawn_failure=True,
+            # A pipe, never the null device: `bash /dev/stdin < x.sh` names the shell's stdin, and the
+            # reader would open its own instead. A pipe is refused; /dev/null would pass as empty.
+            input=b"", raise_on_spawn_failure=True,
         )
     except Exception:
         # Deliberate catch-all: any spawn failure, not only OSError, must fail closed.
@@ -2004,7 +2003,8 @@ def _contains_unsafe_gateway_action(
             need = _CHECKED_AS_SHELL if by_shell else _CHECKED_AS_RUN
         else:
             need = _CHECKED_AS_SOFT if soft else _CHECKED_AS_MENTION
-        if not _claim_visit(visited, resolved, need):
+        # /dev/stdin resolves to /dev/null when that is this process's stdin; the shell's is another.
+        if not _claim_visit(visited, script_path if resolved == Path(os.devnull) else resolved, need):
             continue
         # A stronger re-check of a file a mention already read re-walks that text: no second read,
         # and its first re-scan is free if that text passed its own first charge (see charge_text).
