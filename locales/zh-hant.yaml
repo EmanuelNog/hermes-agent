@@ -1701,7 +1701,7 @@ slash:
   loop:
     description: "在此工作階段以固定間隔重複執行提示"
   plan:
-    description: "將 markdown 實作計畫寫入 .hermes/plans/，不執行任何動作"
+    description: "將 markdown 實作計畫寫入專案儲存庫，不執行任何動作"
   moa:
     description: "以預設的 Mixture of Agents 預設組執行一次提示，然後還原你的模型"
   status:
@@ -3887,7 +3887,7 @@ tips:
   t143: "技能可限制在特定作業系統平台 — 有些只會在 macOS 或 Linux 上載入。"
   t144: "config.yaml 中的 skills.external_dirs 讓你從自訂目錄載入技能。"
   t145: "代理可以使用 skill_manage 建立自己的技能，作為程序性記憶。"
-  t146: "/plan 會將 markdown 實作計畫寫入 .hermes/plans/，而不執行任何操作。"
+  t146: "/plan 會將 markdown 實作計畫寫入專案儲存庫，而不執行任何操作。"
   t147: "排程任務可附加技能：hermes cron add --skill blogwatcher \"Check for new posts\"。"
   t148: "排程送達目標包括 telegram、discord、slack、email、sms 以及 12 個以上的其他平台。"
   t149: "如果排程回應以 [SILENT] 開頭，就會抑制送達 — 適合僅做監控的任務。"

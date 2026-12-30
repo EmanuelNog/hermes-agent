@@ -111,7 +111,7 @@ that happen to start with `/` (like file paths) are never swallowed:
 For combinations you use repeatedly, prefer a [skill bundle](#skill-bundles) —
 same effect under one short command.
 
-(Plan mode works the same way but is a built-in command now: `/plan [request]` tells Hermes to inspect context if needed, write a markdown implementation plan instead of executing the task, and save the result under `.hermes/plans/` relative to the active workspace/backend working directory.)
+"`/plan [request]` tells Hermes to inspect context if needed, write a markdown implementation plan instead of executing the task, and save the plan in the project repo it belongs to (`docs/planning/`, asking with `clarify` which project when that is not obvious).)
 
 You can also interact with skills through natural conversation:
 

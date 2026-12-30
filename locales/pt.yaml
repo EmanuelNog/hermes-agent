@@ -1701,7 +1701,7 @@ slash:
   loop:
     description: "Reexecutar um prompt em intervalo recorrente nesta sessão"
   plan:
-    description: "Escrever um plano de implementação em markdown em .hermes/plans/ sem executar nada"
+    description: "Escrever um plano de implementação em markdown no repositório do projeto sem executar nada"
   moa:
     description: "Executar um prompt com a predefinição padrão de Mixture of Agents e depois restaurar seu modelo"
   status:
@@ -3887,7 +3887,7 @@ tips:
   t143: "As skills podem se restringir a sistemas operacionais específicos — algumas só carregam no macOS ou no Linux."
   t144: "skills.external_dirs no config.yaml permite carregar skills de diretórios personalizados."
   t145: "O agente pode criar suas próprias skills como memória procedural usando skill_manage."
-  t146: "/plan escreve um plano de implementação em markdown em .hermes/plans/ sem executar nada."
+  t146: "/plan escreve um plano de implementação em markdown no repositório do projeto sem executar nada."
   t147: "Tarefas cron podem anexar skills: hermes cron add --skill blogwatcher \"Check for new posts\"."
   t148: "Os destinos de entrega do cron incluem telegram, discord, slack, email, sms e mais de 12 outras plataformas."
   t149: "Se uma resposta de cron começar com [SILENT], a entrega é suprimida — útil para tarefas só de monitoramento."

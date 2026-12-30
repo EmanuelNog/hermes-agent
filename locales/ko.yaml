@@ -1701,7 +1701,7 @@ slash:
   loop:
     description: "이 세션에서 프롬프트를 일정 간격으로 반복 실행"
   plan:
-    description: "실행 없이 마크다운 구현 계획을 .hermes/plans/에 작성"
+    description: "실행 없이 마크다운 구현 계획을 프로젝트 저장소에 작성"
   moa:
     description: "기본 Mixture of Agents 프리셋으로 프롬프트 하나를 실행한 뒤 원래 모델 복원"
   status:
@@ -3887,7 +3887,7 @@ tips:
   t143: "스킬은 특정 OS 플랫폼으로 제한할 수 있어요 — 일부는 macOS나 Linux에서만 불러와져요."
   t144: "config.yaml의 skills.external_dirs로 사용자 지정 디렉터리에서 스킬을 불러올 수 있어요."
   t145: "에이전트는 skill_manage를 사용해 절차적 메모리로 자체 스킬을 만들 수 있어요."
-  t146: "/plan은 아무것도 실행하지 않고 .hermes/plans/에 마크다운 구현 계획을 작성해요."
+  t146: "/plan은 아무것도 실행하지 않고 프로젝트 저장소에 마크다운 구현 계획을 작성해요."
   t147: "크론 작업에 스킬을 붙일 수 있어요: hermes cron add --skill blogwatcher \"Check for new posts\"."
   t148: "크론 전달 대상에는 telegram, discord, slack, email, sms 외 12개 이상의 플랫폼이 있어요."
   t149: "크론 응답이 [SILENT]로 시작하면 전달이 억제돼요 — 모니터링 전용 작업에 유용해요."

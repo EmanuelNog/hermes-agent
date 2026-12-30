@@ -1701,7 +1701,7 @@ slash:
   loop:
     description: "Einen Prompt in dieser Sitzung in einem wiederkehrenden Intervall erneut ausführen"
   plan:
-    description: "Einen Markdown-Umsetzungsplan nach .hermes/plans/ schreiben, ohne etwas auszuführen"
+    description: "Einen Markdown-Umsetzungsplan in das Projekt-Repository schreiben, ohne etwas auszuführen"
   moa:
     description: "Einen Prompt durch das Standard-Mixture-of-Agents-Preset laufen lassen und dann Ihr Modell wiederherstellen"
   status:
@@ -3887,7 +3887,7 @@ tips:
   t143: "Skills können sich auf bestimmte Betriebssysteme beschränken — manche laden nur unter macOS oder Linux."
   t144: "skills.external_dirs in config.yaml lässt Sie Skills aus eigenen Verzeichnissen laden."
   t145: "Der Agent kann mit skill_manage eigene Skills als prozedurales Gedächtnis anlegen."
-  t146: "/plan schreibt einen Umsetzungsplan in Markdown nach .hermes/plans/, ohne etwas auszuführen."
+  t146: "/plan schreibt einen Umsetzungsplan in Markdown in das Projekt-Repository, ohne etwas auszuführen."
   t147: "Cron-Jobs können Skills anhängen: hermes cron add --skill blogwatcher \"Check for new posts\"."
   t148: "Zustellziele für Cron umfassen telegram, discord, slack, email, sms und mehr als 12 weitere Plattformen."
   t149: "Beginnt eine Cron-Antwort mit [SILENT], wird die Zustellung unterdrückt — nützlich für reine Überwachungs-Jobs."

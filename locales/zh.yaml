@@ -1701,7 +1701,7 @@ slash:
   loop:
     description: "在此会话中按固定间隔重复运行一条提示词"
   plan:
-    description: "将 markdown 实施计划写入 .hermes/plans/，不执行任何操作"
+    description: "将 markdown 实施计划写入项目仓库，不执行任何操作"
   moa:
     description: "用默认的 Mixture of Agents 预设运行一条提示词，然后恢复你的模型"
   status:
@@ -3887,7 +3887,7 @@ tips:
   t143: "技能可限定特定操作系统——有些只在 macOS 或 Linux 上加载。"
   t144: "config.yaml 中的 skills.external_dirs 允许你从自定义目录加载技能。"
   t145: "代理可以用 skill_manage 创建自己的技能，作为程序性记忆。"
-  t146: "/plan 把 markdown 格式的实施计划写入 .hermes/plans/，不执行任何操作。"
+  t146: "/plan 把 markdown 格式的实施计划写入项目仓库，不执行任何操作。"
   t147: "定时任务可附加技能：hermes cron add --skill blogwatcher \"Check for new posts\"。"
   t148: "定时任务的投递目标包括 telegram、discord、slack、email、sms 以及 12 个以上其他平台。"
   t149: "如果定时任务的回复以 [SILENT] 开头，则不会投递——适合仅做监控的任务。"

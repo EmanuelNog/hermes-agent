@@ -1701,7 +1701,7 @@ slash:
   loop:
     description: "Athrith leid ar eatramh athfhillteach sa seisiún seo"
   plan:
-    description: "Scríobh plean cur i bhfeidhm markdown go .hermes/plans/ gan aon rud a rith"
+    description: "Scríobh plean cur i bhfeidhm markdown go stór an tionscadail gan aon rud a rith"
   moa:
     description: "Rith leid amháin tríd an réamhshocrú Mixture of Agents, ansin aischuir do shamhail"
   status:
@@ -3887,7 +3887,7 @@ tips:
   t143: "Is féidir le scileanna iad féin a theorannú d'ardáin OS sonracha — ní lódáiltear cuid acu ach ar macOS nó Linux."
   t144: "Ligeann skills.external_dirs in config.yaml duit scileanna a lódáil ó eolairí saincheaptha."
   t145: "Is féidir leis an ngníomhaire a scileanna féin a chruthú mar chuimhne nós imeachta le skill_manage."
-  t146: "Scríobhann /plan plean cur i bhfeidhm markdown chuig .hermes/plans/ gan aon rud a rith."
+  t146: "Scríobhann /plan plean cur i bhfeidhm markdown chuig stór an tionscadail gan aon rud a rith."
   t147: "Is féidir le tascanna cron scileanna a cheangal: hermes cron add --skill blogwatcher \"Check for new posts\"."
   t148: "I measc spriocanna seachadta cron tá telegram, discord, slack, email, sms, agus 12+ ardán eile."
   t149: "Má thosaíonn freagra cron le [SILENT], cuirtear an seachadadh faoi chois — úsáideach do thascanna monatóireachta amháin."

@@ -1701,7 +1701,7 @@ slash:
   loop:
     description: "Voer 'n prompt herhaaldelik met 'n vaste interval in hierdie sessie uit"
   plan:
-    description: "Skryf 'n markdown-implementeringsplan na .hermes/plans/ sonder om enigiets uit te voer"
+    description: "Skryf 'n markdown-implementeringsplan na die projek se repo sonder om enigiets uit te voer"
   moa:
     description: "Voer een prompt deur die verstek Mixture of Agents-voorafinstelling en herstel dan jou model"
   status:
@@ -3887,7 +3887,7 @@ tips:
   t143: "Vaardighede kan tot spesifieke bedryfstelsels beperk word — sommige laai net op macOS of Linux."
   t144: "skills.external_dirs in config.yaml laat jou vaardighede vanaf eie gidse laai."
   t145: "Die agent kan met skill_manage sy eie vaardighede as prosedurele geheue skep."
-  t146: "/plan skryf 'n markdown-implementeringsplan na .hermes/plans/ sonder om enigiets uit te voer."
+  t146: "/plan skryf 'n markdown-implementeringsplan na die projek se repo sonder om enigiets uit te voer."
   t147: "Cron-take kan vaardighede aanheg: hermes cron add --skill blogwatcher \"Check for new posts\"."
   t148: "Cron-afleweringsbestemmings sluit telegram, discord, slack, email, sms en 12+ ander platforms in."
   t149: "As 'n cron-antwoord met [SILENT] begin, word aflewering onderdruk — handig vir take wat net monitor."

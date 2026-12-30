@@ -1718,7 +1718,7 @@ slash:
   loop:
     description: "Prompt ismételt futtatása adott időközönként ebben a munkamenetben"
   plan:
-    description: "Markdown megvalósítási terv írása a .hermes/plans/ mappába, végrehajtás nélkül"
+    description: "Markdown megvalósítási terv írása a projekt repójába, végrehajtás nélkül"
   moa:
     description: "Egy prompt futtatása az alapértelmezett Mixture of Agents előbeállítással, majd a modelled visszaállítása"
   status:
@@ -3904,7 +3904,7 @@ tips:
   t143: "A skillek adott operációs rendszerekre korlátozhatók – némelyik csak macOS-en vagy Linuxon töltődik be."
   t144: "A config.yaml skills.external_dirs beállításával egyedi mappákból is betölthetsz skilleket."
   t145: "Az ügynök a skill_manage eszközzel saját skilleket hozhat létre procedurális memóriaként."
-  t146: "A /plan markdown implementációs tervet ír a .hermes/plans/ mappába, anélkül, hogy bármit végrehajtana."
+  t146: "A /plan markdown implementációs tervet ír a projekt repójába, anélkül, hogy bármit végrehajtana."
   t147: "A cron feladatokhoz skill is csatolható: hermes cron add --skill blogwatcher \"Check for new posts\"."
   t148: "A cron kézbesítési célok között van a telegram, discord, slack, email, sms és több mint 12 további platform."
   t149: "Ha egy cron válasz [SILENT] jelöléssel kezdődik, a kézbesítés elmarad – hasznos a csak figyelő feladatoknál."

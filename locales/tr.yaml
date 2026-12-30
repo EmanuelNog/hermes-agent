@@ -1701,7 +1701,7 @@ slash:
   loop:
     description: "Bir istemi bu oturumda yinelenen aralıklarla yeniden çalıştır"
   plan:
-    description: ".hermes/plans/ altına hiçbir şey çalıştırmadan markdown uygulama planı yaz"
+    description: "projenin deposuna hiçbir şey çalıştırmadan markdown uygulama planı yaz"
   moa:
     description: "Bir istemi varsayılan Mixture of Agents ön ayarıyla çalıştır, sonra modelinize geri dön"
   status:
@@ -3887,7 +3887,7 @@ tips:
   t143: "Skill'ler belirli işletim sistemleriyle sınırlanabilir — bazıları yalnızca macOS veya Linux'ta yüklenir."
   t144: "config.yaml içindeki skills.external_dirs özel dizinlerden skill yüklemenizi sağlar."
   t145: "Ajan skill_manage kullanarak prosedürel bellek olarak kendi skill'lerini oluşturabilir."
-  t146: "/plan hiçbir şey çalıştırmadan .hermes/plans/ dizinine markdown bir uygulama planı yazar."
+  t146: "/plan hiçbir şey çalıştırmadan projenin deposuna markdown bir uygulama planı yazar."
   t147: "Cron işlerine skill eklenebilir: hermes cron add --skill blogwatcher \"Check for new posts\"."
   t148: "Cron teslim hedefleri arasında telegram, discord, slack, email, sms ve 12'den fazla platform bulunur."
   t149: "Bir cron yanıtı [SILENT] ile başlarsa teslimat bastırılır — yalnızca izleme amaçlı işler için kullanışlıdır."

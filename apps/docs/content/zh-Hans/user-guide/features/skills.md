@@ -35,7 +35,7 @@ Skills 是 agent 在需要时可以加载的按需知识文档。它们遵循**�
 /architecture-diagram
 ```
 
-（计划模式的工作方式相同，但现在是内置命令：`/plan [request]` 告知 Hermes 在需要时检查上下文、编写 markdown 实现计划而非直接执行任务，并将结果保存在相对于当前工作区/后端工作目录的 `.hermes/plans/` 下。）
+（计划模式的工作方式相同，但现在是内置命令：`/plan [request]` 告知 Hermes 在需要时检查上下文、编写 markdown 实现计划而非直接执行任务，并将计划保存在它所属项目仓库的 `docs/planning/` 下（不确定属于哪个项目时先用 `clarify` 询问）。）
 
 你也可以通过自然对话与 skills 交互：
 

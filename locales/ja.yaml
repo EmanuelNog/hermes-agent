@@ -1701,7 +1701,7 @@ slash:
   loop:
     description: "このセッションでプロンプトを一定間隔で繰り返し実行"
   plan:
-    description: "何も実行せずに markdown の実装計画を .hermes/plans/ に書き出す"
+    description: "何も実行せずに markdown の実装計画をプロジェクトのリポジトリに書き出す"
   moa:
     description: "デフォルトの Mixture of Agents プリセットでプロンプトを 1 回実行し、元のモデルに戻す"
   status:
@@ -3887,7 +3887,7 @@ tips:
   t143: "スキルは特定の OS プラットフォームに限定できます。macOS または Linux でのみ読み込まれるスキルもあります。"
   t144: "config.yaml の skills.external_dirs で、カスタムディレクトリからスキルを読み込めます。"
   t145: "エージェントは skill_manage を使って、手続き的メモリとして独自のスキルを作成できます。"
-  t146: "/plan は何も実行せずに、Markdown の実装計画を .hermes/plans/ に書き出します。"
+  t146: "/plan は何も実行せずに、Markdown の実装計画をプロジェクトのリポジトリに書き出します。"
   t147: "cron ジョブにはスキルを付けられます: hermes cron add --skill blogwatcher \"Check for new posts\"。"
   t148: "cron の配信先には telegram、discord、slack、email、sms のほか 12 以上のプラットフォームがあります。"
   t149: "cron の応答が [SILENT] で始まる場合、配信は抑制されます。監視専用のジョブに便利です。"
