@@ -29,6 +29,7 @@ export function hotkeys(): [string, string][] {
     ['Esc Esc', h.discardDraft],
     ['Esc Esc', h.rewindPicker],
     ['Tab', h.applyCompletion],
+    ['Tab', h.cycleMode],
     ['↑/↓', h.arrows],
     ['Ctrl+↑/↓', h.jumpTurn],
     ['Ctrl+X', h.sessionSwitcher],

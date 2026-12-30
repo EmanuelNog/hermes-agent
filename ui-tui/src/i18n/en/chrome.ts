@@ -46,6 +46,7 @@ export const chromeEn = {
     discardDraft: 'discard draft (recall with ↑)',
     rewindPicker: 'empty composer, idle: Esc then Esc browses earlier prompts to edit (/rewind)',
     applyCompletion: 'apply completion',
+    cycleMode: 'cycle prompt mode: none → /plan → /goal → /loop (prefixes the prompt on Enter)',
     arrows: 'completions / queue edit / history',
     jumpTurn: 'transcript: previous / next turn (prompt)',
     sessionSwitcher: 'open live session switcher (deletes queued message while editing)',

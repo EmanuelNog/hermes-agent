@@ -7,6 +7,7 @@ import { useEffect, useRef } from 'react'
 
 import { DASHBOARD_TUI_MODE, NATIVE_MODE } from '../config/env.js'
 import { DOUBLE_ESC_MS, TYPING_IDLE_MS } from '../config/timing.js'
+import { nextPromptMode } from '../domain/promptMode.js'
 import { t } from '../i18n/runtime.js'
 import { isAction, isCopyShortcut, isMac, isMacActionFallback, isVoiceToggleKey } from '../lib/platform.js'
 import { computePrecisionWheelStep, initPrecisionWheel } from '../lib/precisionWheel.js'
@@ -47,7 +48,7 @@ import { handlePromptSuggestionKey } from './promptSuggestionStore.js'
 import { respondToServerRequest } from './serverRequestStore.js'
 import { turnController } from './turnController.js'
 import { patchTurnState } from './turnStore.js'
-import { $uiState, getUiState } from './uiStore.js'
+import { $uiState, getUiState, patchUiState } from './uiStore.js'
 
 const isCtrl = (key: { ctrl: boolean }, ch: string, target: string) => key.ctrl && ch.toLowerCase() === target
 
@@ -1100,14 +1101,23 @@ export function useInputHandlers(ctx: InputHandlerContext): InputHandlerResult {
       })
     }
 
-    if (key.tab && cState.completions.length) {
-      const row = cState.completions[cState.compIdx]
+    // Tab: an open completion menu takes it; otherwise it cycles the prompt
+    // mode (none → plan → goal → loop) without touching the draft — the mode is
+    // a prefix applied on submit, so it works from anywhere in the prompt.
+    if (key.tab) {
+      if (cState.completions.length) {
+        const row = cState.completions[cState.compIdx]
 
-      if (row?.text) {
-        cActions.setInput(applyCompletion(cState.input, row.text, cState.compReplace))
+        if (row?.text) {
+          cActions.setInput(applyCompletion(cState.input, row.text, cState.compReplace))
+        }
+
+        return
       }
 
-      return
+      if (!key.shift) {
+        patchUiState({ promptMode: nextPromptMode(live.promptMode) })
+      }
     }
 
     if (isAction(key, ch, 'k') && cRefs.queueRef.current.length && live.sid) {

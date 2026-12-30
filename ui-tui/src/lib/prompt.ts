@@ -1,3 +1,5 @@
+import { type PromptMode, promptModeLabel } from '../domain/promptMode.js'
+
 const TERMUX_SAFE_PROMPT: string = '>'
 
 export function composerPromptText(
@@ -5,10 +7,19 @@ export function composerPromptText(
   profileName?: null | string,
   shellMode = false,
   termuxMode = false,
-  totalCols?: number
+  totalCols?: number,
+  mode: PromptMode = 'none'
 ): string {
   if (shellMode) {
     return '$'
+  }
+
+  // Mode sits between the prompt arrow and the input: `coder ❯ plan ❯ `,
+  // `❯ goal ❯ ` on the default profile, unchanged at slot 0.
+  const withMode = (base: string, arrow = prompt) => {
+    const label = promptModeLabel(mode)
+
+    return label ? `${base} ${label} ${arrow}` : base
   }
 
   if (termuxMode) {
@@ -22,15 +33,15 @@ export function composerPromptText(
     const wideEnoughForProfile = (totalCols ?? 0) >= 90
 
     if (wideEnoughForProfile && profileName && !['default', 'custom'].includes(profileName)) {
-      return `${profileName} ${basePrompt}`
+      return withMode(`${profileName} ${basePrompt}`, basePrompt)
     }
 
-    return basePrompt
+    return withMode(basePrompt, basePrompt)
   }
 
   if (profileName && !['default', 'custom'].includes(profileName)) {
-    return `${profileName} ${prompt}`
+    return withMode(`${profileName} ${prompt}`)
   }
 
-  return prompt
+  return withMode(prompt)
 }

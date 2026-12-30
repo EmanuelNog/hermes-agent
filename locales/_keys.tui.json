@@ -397,6 +397,7 @@
   "hints.copySelectionForwarded",
   "hints.ctrlC",
   "hints.ctrlCMac",
+  "hints.cycleMode",
   "hints.deleteWord",
   "hints.discardDraft",
   "hints.exit",

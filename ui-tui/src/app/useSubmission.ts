@@ -6,6 +6,7 @@ import { type MutableRefObject, useCallback, useEffect, useRef } from 'react'
 
 import { TYPING_IDLE_MS } from '../config/timing.js'
 import { expandTokens, imageAttachments } from '../domain/attachments.js'
+import { withPromptMode } from '../domain/promptMode.js'
 import type { GatewayClient } from '../gatewayClient.js'
 import { queueItem, type QueueItem } from '../hooks/useQueue.js'
 import { t } from '../i18n/runtime.js'
@@ -339,7 +340,9 @@ export function useSubmission(opts: UseSubmissionOptions) {
         return sendQueued(input)
       }
 
-      const full = input
+      // The prompt mode prefixes a plain draft with its slash command (/plan,
+      // /goal, /loop) at submit, so the composer text is never rewritten.
+      const full = withPromptMode(getUiState().promptMode, input)
 
       if (!full.trim()) {
         return

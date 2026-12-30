@@ -13,6 +13,7 @@ import type {
 import type { MutableRefObject, ReactNode, RefObject, SetStateAction } from 'react'
 
 import type { PasteEvent } from '../components/textInput.js'
+import type { PromptMode } from '../domain/promptMode.js'
 import type { GatewayClient } from '../gatewayClient.js'
 import type { QueueItem } from '../hooks/useQueue.js'
 import type { ParsedVoiceRecordKey } from '../lib/platform.js'
@@ -371,6 +372,9 @@ export interface UiState {
   notice: Notice | null
   pasteCollapseLines: number
   pasteCollapseChars: number
+  // Prompt mode the composer is in (Tab cycles it): prefixes the submitted
+  // text with /plan, /goal or /loop; `none` is a plain prompt.
+  promptMode: PromptMode
 
   sections: SectionVisibility
   sessionTitle: string
