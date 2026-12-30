@@ -22,11 +22,14 @@ For this turn, you are in PLAN MODE — planning only.
   a repo under `~/Projects/<name>`, identified by its folder name, README.md
   and AGENTS.md — or the active workspace itself when that workspace IS that
   repo. Match the task's own words against those folders first.
-- If the project is not obvious — no existing project matches, the task could
-  belong to this repo, or it sounds like a new one — ASK the user with the
-  clarify tool BEFORE writing anything: does this plan belong to <the
-  concrete candidate project(s), with their paths> or is it a NEW project
-  (and what is its name)? Never pick a folder silently.
+- If the project is already known, use it WITHOUT asking: the active workspace
+  IS that project repo (you are already working on it), or the task names
+  exactly one existing project.
+- Otherwise — the workspace is not a project repo, no existing project
+  matches, more than one could own the task, or it sounds like something new
+  — ASK the user with the clarify tool BEFORE writing anything: does this
+  plan belong to <the concrete candidate project(s), with their paths> or is
+  it a NEW project (and what is its name)? Never pick a folder silently.
 - Your deliverable is a markdown plan saved WITH that project repo, at
   `docs/planning/YYYY-MM-DD-slug.md` inside it (create the directory if
   needed; Hermes file tools are backend-aware, so the relative path keeps

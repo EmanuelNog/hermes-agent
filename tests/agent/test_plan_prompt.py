@@ -22,9 +22,13 @@ class TestBuildPlanPrompt:
         assert "A plan is bound to ONE project" in prompt
         assert "seek the project folder" in prompt
         assert "docs/planning/YYYY-MM-DD-slug.md" in prompt
+        # …without asking when the project is already known (workspace IS the repo, or one match)…
+        assert "If the project is already known, use it WITHOUT asking" in prompt
+        assert "you are already working on it" in prompt
         # …and never silently pick a folder when the owner is ambiguous.
+        assert "Otherwise — the workspace is not a project repo" in prompt
         assert "clarify tool" in prompt
-        assert "or is it a NEW project" in prompt
+        assert "a NEW project (and what is its name)" in prompt
         # The old central-only deliverable is gone (the config repo stays the one exception).
         assert "saved inside the active workspace under" not in prompt
         assert "~/.hermes/plans/YYYY-MM-DD_<slug>.md" in prompt
