@@ -599,11 +599,19 @@ class SessionAuthority:
             text = payload.get('native_text_v1', {}).get('event', {}).get('text', '')
         from gateway.session_queued_controls import queued_controls
         # The automation descriptor ``session_automation.admission_display`` reads its card from.
-        automation = bool(payload.get('local_automation_v1') or (payload.get('native_text_v1') or {}).get('automation'))
+        descriptor = (payload.get('local_automation_v1') or (payload.get('native_text_v1') or {}).get('automation')
+                      or {})
+        if not isinstance(descriptor, dict):
+            descriptor = {}
+        # A producer's card kind lives in its own descriptor — ``display_v1`` is client-authorable and
+        # only ever ``hidden`` — so a viewer that reads only `display_v1` sees a producer row with no
+        # kind and paints its body (the whole ``[ASYNC DELEGATION BATCH COMPLETE …]`` notice) as the
+        # user's own bubble.
         return PendingAdmission(**vars(self._receipt(row)), input_id=row['request_id'], text=text,
                                 controls=queued_controls(self, row), steering=row['outcome'] == STEERING,
-                                client=(payload.get('surface_v1') or {}).get('client'), automation=automation,
-                                display_kind=(payload.get('display_v1') or {}).get('kind'),
+                                client=(payload.get('surface_v1') or {}).get('client'), automation=bool(descriptor),
+                                display_kind=((payload.get('display_v1') or {}).get('kind')
+                                              or descriptor.get('display_kind')),
                                 detached_hold=row.get('detached_hold'))
 
     def _publish_pending(self, ref):
