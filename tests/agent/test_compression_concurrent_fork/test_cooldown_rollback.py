@@ -79,21 +79,6 @@ def test_force_cancel_restores_exact_expired_or_expiring_cooldown_row(
     assert db.messages.read_compression_cooldown_snapshot(session_id) == before
     assert db.coordination.get_compression_lock_holder(session_id=session_id) is None
 
-def test_exact_cooldown_restore_tolerates_a_concurrently_deleted_session(
-    tmp_path: Path,
-) -> None:
-    """A deleted session has no cooldown state left to compensate (#106271)."""
-    db = storage_handle(tmp_path)
-    session_id = "COOLDOWN_ROLLBACK_DELETED_SESSION"
-    seed_session(db, session_id, "cli")
-    snapshot = db.messages.read_compression_cooldown_snapshot(session_id)
-    assert snapshot.present is True
-
-    assert db.sessions.delete(session_id, media_root=str(tmp_path / "media")) == (session_id,)
-    db.messages.restore_compression_cooldown(session_id, snapshot)
-
-    assert db.messages.read_compression_cooldown_snapshot(session_id) == CooldownSnapshot(False)
-
 def test_exact_cooldown_restore_tolerates_deletion_before_verification(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

@@ -103,13 +103,24 @@ def test_recall_indicator_rides_its_own_status_kind():
     A surface renders kinds it knows: the TUI keeps ``lifecycle`` ambient (it defaults the
     activity section to hidden), so a hint on that rail never reached the user. The dedicated
     kind is what lets the hint be printed as a durable transcript line, like ``compacted``.
+
+    Upstream moved the announcement out of the prefetch helper into the turn's first request
+    (``arm_recall_announcement`` / ``TurnRecall.announce_first``); the fork's ``recall`` kind stays.
     """
-    from agent.turn_context import _memory_turn_start_and_prefetch
+    from agent.memory_context import TurnRecall, arm_recall_announcement
 
     agent = _EmitRecorder()
-    injected = _memory_turn_start_and_prefetch(agent, "how does the hint system work", None, "")
+    agent.context_compressor = None
+    agent._current_turn_timestamp = 0.0
 
-    assert injected == "Prior Context Hint(automatic): ..."
+    turn_recall = TurnRecall()
+    recall = arm_recall_announcement(
+        agent, turn_recall, "Prior Context Hint(automatic): ...", [])
+    assert recall == "Prior Context Hint(automatic): ..."
+    assert agent.emitted == []  # nothing until the first request goes out
+    turn_recall.sends = True  # build_api_messages sets this when the request carries the recall
+    turn_recall.announce_first()
+
     assert agent.emitted == [("recall", "🧠 Prior Context Hint · 1 shown")]
 
 

@@ -154,7 +154,7 @@ def _migrated_home(tmp_path, monkeypatch, env_text):
 
 def test_successful_migration_keeps_no_copy_of_an_untouched_env(tmp_path, monkeypatch):
     """A schema bump that never edits .env leaves no second copy of it behind; the config.yaml it
-    rewrote keeps its pre-migration copy."""
+    rewrote keeps its pre-migration copy (in backups/config — chk-n5va.163)."""
     from hermes_cli.config import DEFAULT_CONFIG
 
     home = _migrated_home(tmp_path, monkeypatch, "PROVIDER_API_KEY=tok-TEST\n")
@@ -163,7 +163,8 @@ def test_successful_migration_keeps_no_copy_of_an_untouched_env(tmp_path, monkey
 
     assert (home / ".env").read_text(encoding="utf-8") == "PROVIDER_API_KEY=tok-TEST\n"
     assert not list(home.glob(".env.bak-*"))
-    (config_copy,) = home.glob("config.yaml.bak-*")
+    assert not list((home / "backups" / "config").glob(".env.pre-migrate.*"))
+    (config_copy,) = (home / "backups" / "config").glob("config.yaml.pre-migrate.*")
     assert "_config_version: 20" in config_copy.read_text(encoding="utf-8")
 
 
@@ -183,7 +184,7 @@ def test_successful_migration_keeps_the_copy_of_an_env_it_rewrote(tmp_path, monk
 
     assert step_migrate_config()["ok"] is True
 
-    (env_copy,) = home.glob(".env.bak-*")
+    (env_copy,) = (home / "backups" / "config").glob(".env.pre-migrate.*")
     assert env_copy.read_text(encoding="utf-8") == "PROVIDER_API_KEY=tok-TEST\n"
 
 
@@ -489,6 +490,59 @@ def test_migration_backups_are_bounded_and_leave_nothing_in_the_home_root(tmp_pa
     # A pass whose bytes already sit in the newest copy creates no duplicate, and still restores.
     assert len(post_update._backup_existing((cfg, env), keep=2)) == 2
     assert len(list(root.glob("config.yaml.pre-migrate.*"))) == 2
+
+
+@pytest.mark.platforms("posix")
+@pytest.mark.parametrize(("container", "managed", "backup_mode", "restored_mode"), [
+    (True, "", 0o640, 0o664), (False, "", 0o600, 0o600), (False, "nixos", 0o644, 0o644)])
+def test_migration_backups_lose_world_access_and_a_container_restore_keeps_the_live_mode(
+        tmp_path, monkeypatch, container, managed, backup_mode, restored_mode):
+    """A container's live files may be shared with another service user; their backups are not (#157997)."""
+    monkeypatch.setattr("hermes_constants._detect_container", lambda: container)
+    monkeypatch.setenv("HERMES_MANAGED", managed)
+    live = tmp_path / ".env"
+    live.write_text("A=before\n")
+    live.chmod(0o644)
+
+    backups = post_update._backup_existing([live])
+
+    assert backups[live].stat().st_mode & 0o777 == backup_mode
+    live.write_text("A=half-migrated\n")
+    live.chmod(0o664)
+    assert post_update._restore_backups(backups) == [live]
+    assert live.read_text() == "A=before\n"
+    assert live.stat().st_mode & 0o777 == restored_mode
+    live.unlink()
+    post_update._restore_backups(backups)
+    assert live.stat().st_mode & 0o777 == backup_mode
+
+
+@pytest.mark.platforms("posix")
+@pytest.mark.parametrize(("container", "after"), [(True, 0o660), (False, 0o600)])
+@pytest.mark.parametrize("commit_fails", [True, False])
+def test_a_migration_that_normalizes_env_keeps_its_mode_in_a_container(
+        tmp_path, monkeypatch, container, after, commit_fails):
+    """The missing final newline makes the migration rewrite .env before any step can fail."""
+    import hermes_cli.config as cfg
+
+    monkeypatch.setattr("hermes_constants._detect_container", lambda: container)
+    home = _migrated_home(tmp_path, monkeypatch, "A=before")
+    env_path = home / ".env"
+    env_path.chmod(0o660)
+
+    def disk_full(_config):
+        assert env_path.read_text(encoding="utf-8") == "A=before\n"
+        raise OSError("No space left on device")
+
+    if commit_fails:
+        monkeypatch.setattr(cfg, "_persist_migration", disk_full)
+        with pytest.raises(OSError, match="No space left on device"):
+            step_migrate_config()
+    else:
+        assert step_migrate_config()["ok"] is True
+
+    assert env_path.read_text(encoding="utf-8") == ("A=before" if commit_fails else "A=before\n")
+    assert env_path.stat().st_mode & 0o777 == after
 
 
 def test_a_store_update_rebuilds_plugin_packages_once_per_install_and_stays_owed_until_verified(tmp_path, monkeypatch):

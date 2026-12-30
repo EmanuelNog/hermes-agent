@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import logging
 import os
-import shutil
 from datetime import datetime, timezone, UTC
 from pathlib import Path
 from typing import Iterable
@@ -64,11 +63,13 @@ def _backup_existing(paths: Iterable[Path], *, keep: int = DEFAULT_KEEP) -> dict
 
 
 def _restore_backups(backups: dict) -> list:
+    from hermes_cli.config_backups import restore_backup_file
+
     restored = []
     for original, backup in backups.items():
         if not backup.is_file():
             continue
-        shutil.copy2(backup, original)
+        restore_backup_file(backup, original)
         restored.append(original)
     return restored
 
