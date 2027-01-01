@@ -52,6 +52,9 @@ _RETENTION_DAYS_NAMES = (
     "TERMINAL_RETENTION_DAYS",
     "RETENTION_DAYS",
 )
+# Rows a job that still recurs keeps even when busier jobs fill the whole ledger. Deleted and one-time jobs get no such
+# share, so the ledger stays within MAX_TERMINAL_EXECUTIONS + this * recurring jobs.
+RETAINED_PER_RECURRING_JOB = 30
 HANDOFF_ADOPTION_GRACE_SECONDS = 30.0
 # Floor for the live-owner stale-claim bound (#115692); see _live_owner_stale_after_seconds.
 LIVE_OWNER_STALE_CLAIM_FLOOR_SECONDS = 7200.0
@@ -329,12 +332,29 @@ def _retire_abandoned_unlocked(conn: sqlite3.Connection) -> list[dict[str, Any]]
     return retired
 
 
+def _recurring_job_ids() -> Optional[list[str]]:
+    """Ids of this store's recurring jobs, or ``None`` when jobs.json cannot be read. Reads without the jobs lock:
+    a scheduler thread holding that lock may be waiting for the ledger this caller has locked."""
+    from cron.jobs import _peek_jobs_unlocked
+
+    jobs = _peek_jobs_unlocked()
+    if jobs is None:
+        return None
+    return [str(job.get("id")) for job in jobs if isinstance(job, dict)
+            and isinstance(schedule := job.get("schedule"), dict) and schedule.get("kind") in ("cron", "interval")
+            and job.get("state") != "completed"]
+
+
 def _prune_unlocked(conn: sqlite3.Connection) -> None:
     _retire_abandoned_unlocked(conn)
     keep_rows = max(0, int(MAX_TERMINAL_EXECUTIONS))
+    # Newest first by finish time: a long run that just finished outlives rows claimed after it.
+    newest = ("julianday(finished_at) DESC, finished_at DESC, julianday(claimed_at) DESC, claimed_at DESC, id DESC")
     retention_days = _terminal_retention_days()
+    cutoff: Optional[str] = None
     if retention_days > 0:
         cutoff = (_hermes_now() - timedelta(days=retention_days)).isoformat()
+        # Age floor: rows older than the window prune, except the newest keep_rows (the row floor).
         conn.execute(
             """DELETE FROM executions WHERE id IN (
                  SELECT id FROM executions
@@ -349,16 +369,24 @@ def _prune_unlocked(conn: sqlite3.Connection) -> None:
                )""",
             (cutoff, keep_rows),
         )
-    else:
-        conn.execute(
-            """DELETE FROM executions WHERE id IN (
-                 SELECT id FROM executions
-                 WHERE status IN ('completed','failed','unknown','cancelled','missed')
-                 ORDER BY julianday(finished_at) DESC, finished_at DESC,
-                          julianday(claimed_at) DESC, claimed_at DESC, id DESC LIMIT -1 OFFSET ?
-               )""",
-            (keep_rows,),
-        )
+    # Row cap + recurring-job share: judge only rows past the age floor, so a quiet day's recent
+    # rows always survive and a busy day's excess keeps a share per still-recurring job.
+    extra = conn.execute(
+        f"""SELECT id, job_id FROM executions
+            WHERE status IN ('completed','failed','unknown','cancelled','missed')
+              AND (? IS NULL OR julianday(COALESCE(finished_at, claimed_at)) < julianday(?))
+            ORDER BY {newest} LIMIT -1 OFFSET ?""", (cutoff, cutoff, keep_rows)).fetchall()
+    if extra:
+        recurring = _recurring_job_ids()
+        if recurring is not None:  # which jobs still recur is unknown: a later finish prunes
+            kept: set[str] = set()
+            for job_id in {row["job_id"] for row in extra} & set(recurring):
+                kept.update(row["id"] for row in conn.execute(
+                    f"""SELECT id FROM executions
+                        WHERE job_id=? AND status IN ('completed','failed','unknown','cancelled','missed')
+                        ORDER BY {newest} LIMIT ?""", (job_id, RETAINED_PER_RECURRING_JOB)))
+            conn.executemany("DELETE FROM executions WHERE id=?",
+                             [(row["id"],) for row in extra if row["id"] not in kept])
 
 
 def create_execution(

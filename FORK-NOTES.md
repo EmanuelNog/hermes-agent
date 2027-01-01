@@ -7,10 +7,34 @@ names it.
 
 | date | entry | state |
 |---|---|---|
+| 2026-12-31 | [Upstream port: adopt upstream TinyASR, cut planner and request outcome; typed summary prompts](#2026-12-31--upstream-port-adopt-upstream-tinyasr-cut-planner-and-request-outcome-typed-summary-prompts) | active |
 | 2026-12-23 | [Send: the 3-argument `_home_chat_id` form still resolves the home](#2026-12-23--send-the-3-argument-_home_chat_id-form-still-resolves-the-home) | active |
 | 2026-12-03 | [Upstream port: adopt the module moves, drop the launch-route helpers](#2026-12-03--upstream-port-adopt-the-module-moves-drop-the-launch-route-helpers) | active |
 | 2026-11-25 | [Compaction: no archive index; upstream's ownership rule stands](#2026-11-25--compaction-no-archive-index-upstreams-ownership-rule-stands) | active |
 | 2026-11-14 | [Compaction: no async/prefetch; keep default compression](#2026-11-14--compaction-no-asyncprefetch-keep-default-compression) | active |
+
+---
+
+## 2026-12-31 — Upstream port: adopt upstream TinyASR, cut planner and request outcome; typed summary prompts
+
+**Decision.** Upstream `86a9e2f4ac..4386df8a77` ported as one 3-way delta apply (anchor
+`upstream-port/2026-12-31`). Four fork implementations were superseded and removed:
+- the TinyASR provider (`speech/transcription/tinyasr.py` ctypes `libtinyasr.so`, `stt.tinyasr.*`,
+  provider row `tinyasr`) — upstream ships TinyASR as the local engine (`hermes-asr` PM binary,
+  `stt.local.model: tinyasr`), so the provider, its config keys, docs, UI rows and its test are gone;
+- the cut planner in `agent/compaction/policy.py` (`CutPlanFact`, `plan_compaction_cut`,
+  `plan_head_end`) — upstream's `agent/compaction/_cut_planner.py` is the same seam;
+- the `assemble_api_request` → `project_wire_messages(select=…)` refactor — upstream's
+  `WireProjectionPolicy` version owns it;
+- the `RequestOutcome`/`ask_viewer` shape in `gateway/session_server_requests.py` — upstream's
+  `ask_window`/`not_shown` generalisation owns it.
+Summary prompts are typed in BOTH tail modes now; the label escape stays (serializer/fallback/micro
+paths) and `test_compaction_label_laundering` pins the typed prompt boundary instead of a flattened
+body. Kept fork work: local diarization (`stt.local.diarize`), `review_fork_threshold_only` preflight
+hold, `stream_min_tps`, cron execution-ledger retention + abandoned-owner retire + `owner_env` gate,
+desktop `sticky` toast (from the redesign duration), TUI Tab prompt-mode cycle.
+
+**Rejected.** Running the fork's TinyASR beside upstream's (two engines for one feature).
 
 ---
 

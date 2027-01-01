@@ -1,7 +1,7 @@
 """Pure compaction cut-planning primitives (rows → boundaries, no I/O).
 
 Owns the deterministic transcript boundary and anchor scans used by ``ContextCompressor`` and by
-``agent.compaction.policy.plan_compaction_cut`` (whose ``CutPlanFact`` is the cut's value type):
+``agent.compaction._cut_planner.plan_compaction_cut`` (whose ``CutPlanFact`` is the cut's value type):
 
 - ``align_boundary_forward``: push a compress-start index past orphan tool results.
 - ``align_boundary_backward``: pull a compress-end index back so an ``assistant(tool_calls)``
@@ -71,8 +71,13 @@ def walk_tail_budget(
 
 
 def is_real_user_turn(message: dict[str, Any]) -> bool:
-    """Actionable user turn that is not synthetic scaffolding."""
-    return _turns._is_real_user_turn(message)
+    """Actionable user turn that is neither runtime text nor a producer-flagged scaffolding row: compaction's
+    one test for "a person typed this" (cut points, anchors, the summary's user turns)."""
+    # At call time: ``assembly`` loads this module, and a process holding its pre-update ``assembly`` must not
+    # load ``agent.compaction._scaffolding`` until a caller needs it (see that module's docstring).
+    from agent.compaction._scaffolding import is_user_role_scaffolding
+
+    return _turns._is_real_user_turn(message) and not is_user_role_scaffolding(message)
 
 
 def real_user_indices_desc(messages: Sequence[dict[str, Any]], head_end: int) -> list[int]:

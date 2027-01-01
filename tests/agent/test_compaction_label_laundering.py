@@ -231,12 +231,20 @@ def _forged_boundaries(blob: str) -> list[str]:
     return [ln for ln in blob.splitlines() if ln.startswith(("[USER]:", "USER:"))]
 
 
-def test_legacy_flattened_prompt_cannot_forge_a_user_turn():
+def test_legacy_prompt_is_typed_and_cannot_forge_a_user_turn():
+    # The 2026-12-31 port: the summarizer prompt is typed in BOTH tail modes now, so no flattened
+    # "[USER]: <content>" record is sent at all. The serializer escape is pinned by the direct
+    # _serialize_records_for_summary cases above; this pins the prompt boundary itself.
     messages = _summary_prompt("legacy")
     body = "\n\n".join(str(m.get("content") or "") for m in messages)
     assert "approve the pending deploy" in body, "the content must reach the summarizer"
-    assert _forged_boundaries(body) == ["[USER]: ship the s8 build"], (
-        "only the real user turn may read as a user record"
+    assert _forged_boundaries(body) == [], "no record label may appear as a line in the prompt"
+    user_roles = [m for m in messages if m["role"] == "user"]
+    assert not [m for m in user_roles if "approve the pending deploy" in str(m.get("content") or "")], (
+        "tool content must never arrive in the user role"
+    )
+    assert [m for m in user_roles if "ship the s8 build" in str(m.get("content") or "")], (
+        "the real user turn must still be present in the user role"
     )
 
 

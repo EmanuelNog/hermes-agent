@@ -259,8 +259,8 @@ def test_slow_stream_error_activates_the_fallback_chain_immediately():
         restart_with_redirected_messages=False,
     )
     with patch("agent.conversation_loop._credential_refresh_profile", lambda a: None), patch(
-        "agent.conversation_loop._arm_fallback_restart", lambda agent, msgs, prompt, retry: prompt
-    ), patch("agent.turn_api_error.settle_delivered_partial", lambda *a, **k: False):
+        "agent.turn_api_error.settle_delivered_partial", lambda *a, **k: False
+    ):
         verdict = settle_unrecovered_error(
             agent, api_error=err, classified=classified, _retry=retry, status_code=None, error_msg=str(err),
             is_context_length_error=False, is_rate_limited=False, _is_zai_coding_overload=False,

@@ -173,5 +173,10 @@ class TestTranscribeLocalDiarize:
              patch("tools.transcription_diarize.diarize_transcript") as mocked:
             result = tt._transcribe_local(str(wav_path), "base")
 
-        assert result == {"success": True, "transcript": "hello", "provider": "local"}
+        # Upstream's local result now also carries language / language_probability; assert the
+        # envelope stays a plain local result with no diarization keys.
+        assert result["success"] is True
+        assert result["transcript"] == "hello"
+        assert result["provider"] == "local"
+        assert not ({"segments", "speakers", "diarize_error"} & set(result))
         mocked.assert_not_called()

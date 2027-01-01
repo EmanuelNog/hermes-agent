@@ -34,44 +34,45 @@ def warm_stt_provider(
 ) -> dict[str, Any]:
     """Pre-load the configured STT engine so the next transcription starts hot.
 
-    Blocking; never raises. ``local`` (faster-whisper) and ``tinyasr`` have a
-    resident engine: each fills the cache slot its transcription handler reads
-    (including first-use download and lazy install for faster-whisper).
-    ``local_command`` shells out to an external binary and cloud providers are
-    remote, so both are ``action: "noop"``. The result carries ``provider`` /
-    ``warmed`` / ``action`` / ``error``.
+    Blocking; never raises. TinyASR keeps nothing resident, so warming only
+    fetches its engine and models when they are missing. A Whisper size fills the same cache slot ``_transcribe_local``
+    reads (including first-use download and lazy install). ``local_command``
+    shells out to an external binary and cloud providers are remote, so both
+    are ``action: "noop"``. The result carries ``provider`` / ``warmed`` /
+    ``action`` / ``error``.
     """
     from speech.transcription import transcriber as transcription_tools
-    from speech.transcription.local import _normalize_local_model
+    from speech.transcription.local import _whisper_model
 
     if stt_config is None:
         stt_config = transcription_tools._load_stt_config()
     name = (provider or transcription_tools._action_provider(stt_config) or "").lower().strip()
     result: dict[str, Any] = {"provider": name, "warmed": False, "action": "noop"}
-    if name not in {"local", "local_command", "tinyasr"}:
+    if name not in {"local", "local_command"}:
         return result
     if name == "local_command":
         result.update(warmed=True)
         return result
-    if name == "tinyasr":
-        from speech.transcription import tinyasr as tinyasr_backend  # health: allow PLC0415 -- warm-only import
+    if transcription_tools._uses_tinyasr(stt_config):
+        from speech.transcription import tinyasr
         started = time.monotonic()
         try:
-            was_cached = tinyasr_backend.warm_models(stt_config)
-        except Exception as exc:  # health: allow BLE001 -- warm-up reports the failure, never raises
-            logger.warning("[STT] warm-up for tinyasr failed: %s", exc)
-            result.update(action="error", error=str(exc))
+            action = tinyasr.warm(stt_config)
+        except Exception as exc:  # health: allow BLE001 -- reported in the result, recording must start anyway
+            logger.warning("[STT] could not prepare local transcription: %s", exc)
+            result.update(action="error", error=str(getattr(exc, "cause", None) or exc))
             return result
-        elapsed_ms = int((time.monotonic() - started) * 1000)
-        result.update(warmed=True, action="cached" if was_cached else "loaded", elapsed_ms=elapsed_ms)
+        result.update(warmed=True, action=action, elapsed_ms=int((time.monotonic() - started) * 1000))
         return result
+    if not transcription_tools._HAS_FASTER_WHISPER and transcription_tools.whisper_cpp.supported():
+        return result  # whisper.cpp runs per clip: nothing to keep warm
     if not transcription_tools._HAS_FASTER_WHISPER and not transcription_tools._try_lazy_install_stt():
         result.update(action="error", error=transcription_tools._local_stt_unavailable())
         return result
     local_cfg = stt_config.get("local") or {}
     # Same name transcription itself resolves (config > default, cloud-only
     # names normalized) so warm-up fills the slot the next request reads.
-    model_name = _normalize_local_model(local_cfg.get("model"))
+    model_name = _whisper_model(local_cfg.get("model"))
     hot_before = (
         transcription_tools._local_model is not None
         and transcription_tools._local_model_name == model_name

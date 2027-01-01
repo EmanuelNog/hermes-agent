@@ -558,7 +558,7 @@ def open_streaming_session(on_partial: Optional[PartialCallback] = None,
     if not streaming_enabled(cfg, purpose):
         return None
     provider = tt._get_provider(cfg)
-    if provider in ("none", "local", "local_command", "tinyasr"):
+    if provider in ("none", "local", "local_command"):
         return None
     language = tt._resolve_stt_language(provider, cfg, extra_keys=("language_code",) if provider == "elevenlabs" else ())
     prompt = str(cfg.get("prompt") or "").strip() or None
