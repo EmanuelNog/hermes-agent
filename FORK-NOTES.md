@@ -7,11 +7,37 @@ names it.
 
 | date | entry | state |
 |---|---|---|
+| 2027-01-01 | [Upstream port: upstream owns the preflight topic split; fork holds re-inserted](#2027-01-01--upstream-port-upstream-owns-the-preflight-topic-split-fork-holds-re-inserted) | active |
 | 2026-12-31 | [Upstream port: adopt upstream TinyASR, cut planner and request outcome; typed summary prompts](#2026-12-31--upstream-port-adopt-upstream-tinyasr-cut-planner-and-request-outcome-typed-summary-prompts) | active |
 | 2026-12-23 | [Send: the 3-argument `_home_chat_id` form still resolves the home](#2026-12-23--send-the-3-argument-_home_chat_id-form-still-resolves-the-home) | active |
 | 2026-12-03 | [Upstream port: adopt the module moves, drop the launch-route helpers](#2026-12-03--upstream-port-adopt-the-module-moves-drop-the-launch-route-helpers) | active |
 | 2026-11-25 | [Compaction: no archive index; upstream's ownership rule stands](#2026-11-25--compaction-no-archive-index-upstreams-ownership-rule-stands) | active |
 | 2026-11-14 | [Compaction: no async/prefetch; keep default compression](#2026-11-14--compaction-no-asyncprefetch-keep-default-compression) | active |
+
+---
+
+## 2027-01-01 — Upstream port: upstream owns the preflight topic split; fork holds re-inserted
+
+**Decision.** Upstream `4386df8a77..953163d0e1` (1263 commits) ported as one 3-way delta apply (anchor
+`upstream-port/2027-01-01`). The compaction flow is split into
+`agent/compaction/turn/{turn_start,pre_api,post_tool,projection,overflow_holds,tool_novelty}.py`, with
+`preflight_flow.py` as the `__getattr__` facade. One fork implementation was superseded:
+- `_arm_display_snapshot` (arm `_turn_preflight_display_snapshot` from the compressor's preflight
+  snapshot) — upstream's `flow._display_snapshot` + `_real_int` own the same seam, so the helper is
+  gone and `turn_start._preflight_compression` calls upstream's.
+
+Fork holds re-inserted on upstream's structure: `review_fork_threshold_only` (preflight, pre-API
+`RequestFacts`, post-tool gate), `_note_declined_post_tool_compaction` in `post_tool.py`, the label
+escape + per-record elision in `context_compressor._serialize_records_for_summary` (upstream dropped
+the elision; the fork test pins it), the unattended quota wait cap in `turn_recovery.py`, the cron
+claim passing upstream's `occurrence` beside the fork's `execution_id`, and the fork's split
+`tests/agent/test_compression_concurrent_fork/` package re-exporting `_build_agent_with_db` for
+upstream's `test_idle_compaction_reference.py`.
+Note: the 2026-12-31 entry names `86a9e2f4ac..4386df8a77` as its range; that port's delta was
+`3bc7175778..4386df8a77` (the `86a9e2f4ac..3bc7175778` part had landed as `upstream-port/2026-12-30b`).
+
+**Rejected.** Re-inserting upstream's old inline `_preflight_compression` layout (upstream's
+structure survives the next port; the fork hunks are a few lines on top).
 
 ---
 

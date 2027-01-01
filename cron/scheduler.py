@@ -634,13 +634,14 @@ from cron.scheduler_liveness import (
     ExecutionProgressStamper, _inactivity_watchdog_loop, raise_inactivity_timeout)
 from cron.scheduler_bookkeeping import (
     _BoundedCronSessionDB, _classify_delivery_outcome, end_and_release_cron_session)
+from cron.constants import is_recurring
 from cron.fire_claim_loss import (
     adopt_worker_fire_claim, record_discarded_result, record_lost_claim_status,
 )
 from cron.cancellation import (CancelRequest, _CancelEventLike, _CombinedCancelEvent, cancel_reason,
                                clear_cancel, finish_lost_execution,
                                run_job_unless_cancelled as _run_job_unless_cancelled)
-from cron.scheduler_turn_verdict import CRON_FAILURE_MARKER, _cron_failure_marker_error, refused_turn_error
+from cron.scheduler_turn_verdict import CRON_FAILURE_MARKER, _cron_failure_marker_error, useless_turn_error
 
 # Response marker that suppresses delivery (output is still saved locally for audit).
 SILENT_MARKER = "[SILENT]"
@@ -1437,8 +1438,9 @@ def _reclaim_fds_best_effort() -> None:
         apply_nofile_soft_limit(None)
 
 
-def drain_delivery_queue(adapters, loop) -> int:
-    """Send queued worker results through this gateway's live adapters."""
+def drain_delivery_queue(adapters, loop, awaits_login: Any = None) -> int:
+    """Send queued worker results through this gateway's live adapters. A result stays queued while every
+    destination ``awaits_login(target)``; one that can be served now sends it at once."""
     from cron.delivery_queue import _path, drain
 
     # Only restart-safe workers create the queue file.  Every gateway (macOS,
@@ -1458,7 +1460,12 @@ def drain_delivery_queue(adapters, loop) -> int:
             _mark_incident_alerted(queued_job.get("_failure_incident_id"))
         return error
 
-    return drain(send)
+    def hold(job, for_failure):
+        lanes = _normalize_deliver_value(_delivery_lane_value(job, for_failure=for_failure)).lower().split(",")
+        targets = _resolve_delivery_targets(job, for_failure=for_failure)
+        return "local" not in map(str.strip, lanes) and bool(targets) and all(map(awaits_login, targets))
+
+    return drain(send, hold=hold if awaits_login is not None else None)
 
 
 _DEFAULT_SCRIPT_TIMEOUT = 3600  # seconds (1 hour)
@@ -2080,7 +2087,7 @@ def _final_response_from_result(result: dict, job_id: str, job_name: str, AIAgen
     max_iteration_summary = is_max_iteration_handoff(result)
     if result.get("failed") is True or (result.get("completed") is False and not max_iteration_summary):
         raise _ur.failed_turn_error(result, final_response_text)
-    if (err := refused_turn_error(result, result.get("final_response") or "")):
+    if (err := useless_turn_error(result, result.get("final_response") or "")):
         raise RuntimeError(err)
     if max_iteration_summary:
         logger.warning(
@@ -2529,6 +2536,11 @@ def run_job(
         _session_db = _open_cron_session_db(job)
         agent = _construct_cron_agent(AIAgent, job, _cfg, setup, workdir=scope.workdir, session_id=_cron_session_id,
                                       session_db=_session_db, persistence=_session_db)
+        # Display only: the run's chat and its preview show what the person wrote, not the frame around it.
+        agent._job_prompt = str(job.get("prompt") or "").strip()
+        if owner_execution is not None:
+            from cron.session_events import wire_cron_session_events
+            wire_cron_session_events(agent, owner_execution, _cfg)
         _audit = _FireAudit(job, job_id, model)
 
         result = _run_agent_with_watchdog(
@@ -4142,7 +4154,13 @@ def _process_due_job(job: dict, adapters, loop, verbose: bool) -> bool:
     """Run one due job via the shared ``run_one_job`` body."""
     # Claim only when the worker actually starts, so a queued lease can't expire first.
     try:
-        claimed = claim_job_for_fire(job["id"], return_job=True, execution_id=job.get("execution_id"))
+        # Naming the due slot refuses a reminder the user moved while it waited for a worker. A recurring
+        # job was already advanced past its slot, so its claim names none.
+        slot = job.get("_scheduled_instant")
+        if slot and not is_recurring(job):
+            claimed = claim_job_for_fire(job["id"], return_job=True, occurrence=slot, execution_id=job.get("execution_id"))
+        else:
+            claimed = claim_job_for_fire(job["id"], return_job=True, execution_id=job.get("execution_id"))
     except OSError as exc:
         store_health.note_unwritable(exc, f"skipped job '{job.get('name') or job['id']}'", "claim", [job])
         settle_unstarted_execution(
