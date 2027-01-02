@@ -7,12 +7,29 @@ names it.
 
 | date | entry | state |
 |---|---|---|
+| 2027-01-02 | [Upstream port: measured prompt gate on the preflight check; fork patches re-inserted](#2027-01-02--upstream-port-measured-prompt-gate-on-the-preflight-check-fork-patches-re-inserted) | active |
 | 2027-01-01 | [Upstream port: upstream owns the preflight topic split; fork holds re-inserted](#2027-01-01--upstream-port-upstream-owns-the-preflight-topic-split-fork-holds-re-inserted) | active |
 | 2026-12-31 | [Upstream port: adopt upstream TinyASR, cut planner and request outcome; typed summary prompts](#2026-12-31--upstream-port-adopt-upstream-tinyasr-cut-planner-and-request-outcome-typed-summary-prompts) | active |
 | 2026-12-23 | [Send: the 3-argument `_home_chat_id` form still resolves the home](#2026-12-23--send-the-3-argument-_home_chat_id-form-still-resolves-the-home) | active |
 | 2026-12-03 | [Upstream port: adopt the module moves, drop the launch-route helpers](#2026-12-03--upstream-port-adopt-the-module-moves-drop-the-launch-route-helpers) | active |
 | 2026-11-25 | [Compaction: no archive index; upstream's ownership rule stands](#2026-11-25--compaction-no-archive-index-upstreams-ownership-rule-stands) | active |
 | 2026-11-14 | [Compaction: no async/prefetch; keep default compression](#2026-11-14--compaction-no-asyncprefetch-keep-default-compression) | active |
+
+---
+
+## 2027-01-02 — Upstream port: measured prompt gate on the preflight check; fork patches re-inserted
+
+**Decision.** Upstream `953163d0e1..d81fd7bae4` (254 commits, 781 files) ported as one 3-way delta
+apply (anchor `upstream-port/2027-01-02`). Three conflicts resolved, every fork side KEPT:
+- `agent/compaction/turn/turn_start.py` — upstream's new measured-prompt gate (`measured >=
+  threshold` + assembled check) kept beside the fork's `review_fork_threshold_only` early return.
+- `ui-tui/src/app/interfaces.ts` — upstream's `TextInputGhostApi` import beside the fork's `PromptMode`.
+- `apps/desktop/src/components/notifications.test.tsx` — upstream's 'notices while a sheet or dialog
+  is open' describe kept, fork's 'cards that never dismiss themselves' describe appended.
+
+**Rejected.** Dropping `review_fork_threshold_only` for upstream's `_review_fork_first_request_pending`:
+that only gates the fork's first request, while the fork helper suppresses a threshold-crossing
+summary at any request in a review fork.
 
 ---
 
