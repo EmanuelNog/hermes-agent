@@ -60,6 +60,7 @@ RUNTIME_FIELDS = frozenset({
     "manual_run_prompt",
     "quota_hold_until",
     "quota_hold_cron_expr",
+    "next_run_set_at",
     "claim_loss_retry",
     "unreachable_retry",
 })
